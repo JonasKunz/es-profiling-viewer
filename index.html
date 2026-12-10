@@ -1,0 +1,2337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Elasticsearch task profiles</title>
+<style>
+  :root {
+    --label-w: 480px;
+    --fg: #1f2328;
+    --muted: #656d76;
+    --border: #d0d7de;
+    --accent: #0969da;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--fg); }
+  header { flex: none; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; background: #f6f8fa; border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 14px; margin: 0 6px 0 0; }
+  button, .btn { font: inherit; padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--fg); cursor: pointer; }
+  button:hover, .btn:hover { background: #f3f4f6; }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=search] { font: inherit; padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; width: 260px; }
+  select { font: inherit; }
+  #status { color: var(--muted); margin-left: auto; }
+  #empty { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .dropzone { border: 2px dashed var(--border); border-radius: 12px; padding: 36px 56px; color: var(--muted); max-width: 760px; }
+  .dropzone h2 { color: var(--fg); font-size: 16px; margin-top: 0; }
+  .dropzone code, .dropzone pre { font-family: var(--mono); background: #f6f8fa; border-radius: 4px; color: var(--fg); }
+  .dropzone code { padding: 1px 5px; }
+  .dropzone pre { padding: 8px 10px; overflow: auto; }
+  body.dragging .dropzone, body.dragging #main { outline: 3px dashed var(--accent); outline-offset: -6px; }
+
+  #main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #waterfall { flex: none; height: 50%; min-height: 60px; overflow: auto; position: relative; }
+  #splitter { flex: none; height: 7px; cursor: row-resize; background: #f6f8fa; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  #splitter:hover, body.resizing #splitter { background: #ddf4ff; }
+  body.resizing { cursor: row-resize; user-select: none; }
+  #profile { flex: 1; min-height: 60px; overflow: auto; }
+  .noselection { padding: 24px; color: var(--muted); }
+  .row { display: flex; height: 22px; border-bottom: 1px solid #f0f2f4; }
+  #rows .row:hover { background: #f6f8fa; }
+  #rows .row.selected { background: #ddf4ff; }
+  .seg.selected { outline: 2px solid var(--fg); outline-offset: 1px; z-index: 1; }
+  .label { flex: none; width: var(--label-w); display: flex; align-items: center; gap: 6px; padding-right: 8px; overflow: hidden; white-space: nowrap; border-right: 1px solid var(--border); cursor: pointer; user-select: none; }
+  .twisty { flex: none; width: 12px; color: var(--muted); text-align: center; }
+  .route { flex: none; font: 600 12px var(--mono); color: #0550ae; }
+  .action { overflow: hidden; text-overflow: ellipsis; font: 12px var(--mono); }
+  .orphan { flex: none; color: #9a6700; }
+  .nodes { flex: none; display: flex; gap: 2px; }
+  .node { display: inline-block; width: 7px; height: 9px; border-radius: 2px; }
+  .node.own { width: 14px; }
+  .zoom { flex: none; visibility: hidden; color: var(--accent); padding: 0 2px; }
+  .label:hover .zoom { visibility: visible; }
+  .dur { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .track { flex: 1; position: relative; overflow: hidden; cursor: crosshair;
+    background: linear-gradient(to right, #eaeef2 1px, transparent 1px) var(--grid-off, 0) 0 / var(--grid-size, 100px) 100% repeat-x; }
+  .subtree { position: absolute; top: 9px; height: 4px; min-width: 2px; background: rgba(101,109,118,.25); border-radius: 2px; }
+  .bar { position: absolute; top: 5px; height: 12px; min-width: 2px; background: rgba(9,105,218,.10); border: 1px solid rgba(9,105,218,.45); border-radius: 2px; }
+  .placeholder .action { font-style: italic; color: var(--muted); }
+  .group .action { color: var(--muted); }
+  #rows .row.outside { border-bottom: 1px solid var(--border); }
+  #filter.pending { background: #fff8c5; }
+  .outside .action { font-style: italic; color: #8250df; }
+  .subact { position: absolute; top: 9px; height: 4px; min-width: 1px; background: rgba(87,96,106,.6); border-radius: 2px; }
+  .seg { position: absolute; top: 7px; height: 8px; min-width: 1px; border-radius: 1px; }
+  .reg { position: absolute; top: 3px; height: 16px; width: 2px; margin-left: -1px; background: var(--fg); z-index: 2; }
+  .axis { position: sticky; top: 0; z-index: 5; background: #fff; height: 26px; border-bottom: 1px solid var(--border); }
+  .axis .label { font-weight: 600; cursor: default; padding-left: 8px; }
+  .axis .track { background: none; }
+  .tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border); }
+  .tick span { position: absolute; left: 4px; top: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  .detail { padding: 10px 12px 12px; }
+  .dinfo { display: flex; gap: 32px; align-items: flex-start; flex-wrap: wrap; }
+  .kv { border-collapse: collapse; }
+  .kv th { text-align: left; color: var(--muted); font-weight: normal; padding: 1px 12px 1px 0; vertical-align: top; white-space: nowrap; }
+  .kv td { font-family: var(--mono); font-size: 12px; padding: 1px 0; word-break: break-all; }
+  .kv a { color: var(--accent); cursor: pointer; }
+  .threads { max-height: 170px; overflow: auto; border: 1px solid #eaeef2; border-radius: 6px; }
+  .items { max-height: 120px; overflow: auto; padding-right: 8px; }
+  .threads table { border-collapse: collapse; font-size: 12px; }
+  .threads th, .threads td { padding: 2px 10px; text-align: right; white-space: nowrap; }
+  .threads th { position: sticky; top: 0; background: #f6f8fa; color: var(--muted); font-weight: normal; }
+  .threads td:first-child, .threads th:first-child { text-align: left; font-family: var(--mono); max-width: 440px; overflow: hidden; text-overflow: ellipsis; }
+  #legend { position: fixed; right: 14px; bottom: 14px; z-index: 20; max-width: 360px; max-height: calc(100vh - 80px); overflow: auto; font-size: 12px; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  #legend summary { padding: 5px 12px; font-weight: 600; cursor: pointer; user-select: none; }
+  #legend[open] summary { border-bottom: 1px solid var(--border); }
+  #legend .lbody { padding: 2px 12px 10px; }
+  #legend h4 { margin: 10px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+  #legend .li { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+  #legend .lk { flex: none; position: relative; width: 30px; height: 22px; }
+  #legend .lk > * { left: 0; width: 100%; }
+  #legend .lk .reg { left: 50%; width: 2px; }
+  #legend .lk .swatch { position: absolute; top: 6px; width: 30px; height: 10px; margin: 0; }
+  #legend .pools { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 4px 38px; }
+  #legend kbd { font: 11px var(--mono); padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; background: #f6f8fa; }
+  .fwarn { padding: 1px 8px; border: 1px solid #d4a72c; border-radius: 6px; background: #fff8c5; color: #7d4e00; }
+  .fwarn a { color: inherit; }
+  .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .ftools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; padding: 6px 0; background: #fff; }
+  .fmatch { color: #8250df; }
+  .ftotal, .muted { color: var(--muted); }
+  .fwrap canvas { display: block; width: 100%; }
+
+  #sel { position: fixed; display: none; z-index: 20; pointer-events: none; background: rgba(9,105,218,.15); border: 1px solid rgba(9,105,218,.6); }
+  #tip { position: fixed; display: none; z-index: 30; pointer-events: none; max-width: 680px; padding: 6px 8px; font-size: 12px; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.14); word-break: break-all; }
+  #tip .name { font-family: var(--mono); font-weight: 600; margin-bottom: 3px; }
+  #tip .sub { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ES task profiles</h1>
+  <label class="btn" title="Replaces the loaded recordings">Open JFR&hellip;<input type="file" id="file" accept=".jfr" multiple hidden></label>
+  <label class="btn" id="addLabel" title="Adds recordings, e.g. of other nodes, to the loaded ones" hidden>Add JFR&hellip;<input type="file" id="addFile" accept=".jfr" multiple hidden></label>
+  <label>Samples <select id="eventType" disabled><option>&ndash;</option></select></label>
+  <input type="search" id="filter" placeholder="Filter tasks (action, route, task id, trace)">
+  <select id="rootMode" title="Split: one row per request. Group by route: requests grouped by REST route, e.g. to profile all POST /_query requests together. Combine by route: the requests of a route merged into one tree, tasks matched by their position, on a time axis relative to the request start">
+    <option value="split">split</option>
+    <option value="group" selected>group by route</option>
+    <option value="combine">combine by route</option>
+  </select>
+  <button id="expandAll">Expand all</button>
+  <button id="collapseAll">Collapse all</button>
+  <button id="zoomSelection" title="Zoom the waterfall to the time range of the selected tasks and spans" disabled>Zoom to selection</button>
+  <button id="resetZoom">Reset zoom</button>
+  <span id="status"></span>
+</header>
+<div id="empty">
+  <div class="dropzone">
+    <h2>Drop async-profiler JFR recordings here</h2>
+    <p>One file per node; recordings are aligned by wall-clock time and tasks are linked across nodes through their parent task ids.</p>
+    <p>Recordings need <code>profiler.Span</code> events emitted by the <code>task-profiler-spans</code> module plus wall-clock (or CPU) samples, e.g.:</p>
+    <pre>asprof -e wall -i 2ms -d 60 -f es-node-0.jfr &lt;es-pid&gt;</pre>
+    <p>Drag over the waterfall to zoom. Click a task to see its flame graph combined across all threads it ran on,
+      or click a single thread segment to see just that span. ⌘/Ctrl-click selects multiple tasks or spans.</p>
+  </div>
+</div>
+<div id="main" hidden>
+  <div id="waterfall">
+    <div class="row axis"><div class="label">Task</div><div class="track" id="axis"></div></div>
+    <div id="rows"></div>
+  </div>
+  <div id="splitter" title="Drag to resize"></div>
+  <div id="profile"></div>
+</div>
+<details id="legend" hidden>
+  <summary>Legend</summary>
+  <div class="lbody"></div>
+</details>
+<div id="sel"></div>
+<div id="tip"></div>
+
+<script id="jfr-parser">
+'use strict';
+
+/**
+ * Minimal JFR reader for async-profiler recordings, modeled after async-profiler's one.jfr.JfrReader.
+ * Event and constant pool layouts are taken from the metadata of each chunk. Constant pools are merged
+ * across chunks (async-profiler keeps ids stable within a recording).
+ *
+ * Returns times in nanoseconds relative to the start of the first chunk.
+ *
+ * With a window ({ from, to } in epoch milliseconds), chunks outside of it are skipped and only spans and samples
+ * overlapping it are kept, spans clipped to it. This makes it possible to look at a short part of a long recording.
+ * Constant pool entries are only parsed when referenced by a kept event: pools make up most of a recording.
+ */
+function parseJfr(buffer, window = null) {
+  const CHUNK_HEADER_SIZE = 68;
+  const u8 = new Uint8Array(buffer);
+  const dv = new DataView(buffer);
+  const utf8 = new TextDecoder('utf-8');
+  const latin1 = new TextDecoder('latin1');
+  const pools = new Map();
+
+  /** Pool entries are first only located; get() parses them, and the constant pool entries they reference, on first use. */
+  class ConstantPool {
+    values = new Map();
+    deferred = new Map();
+    set(id, value) {
+      this.values.set(id, value);
+      this.deferred.delete(id);
+    }
+    defer(id, at, type) {
+      if (!this.values.has(id)) this.deferred.set(id, { at, type });
+    }
+    get(id) {
+      let v = this.values.get(id);
+      if (v === undefined) {
+        const d = this.deferred.get(id);
+        if (!d) return undefined;
+        this.deferred.delete(id);
+        const saved = pos;
+        pos = d.at;
+        v = readObject(d.type);
+        pos = saved;
+        this.values.set(id, v);
+        resolveRefs(d.type, v);
+      }
+      return v;
+    }
+  }
+
+  /** Parses the constant pool entries referenced by a value, so that the buffer isn't needed afterwards. */
+  function resolveRefs(type, value) {
+    if (value == null || type.fields.length === 0) return;
+    if (type.simpleType && type.fields.length === 1) return resolveField(type.fields[0], value);
+    for (const f of type.fields) resolveField(f, value[f.name]);
+  }
+
+  function resolveField(field, value) {
+    if (value == null) return;
+    if (field.dimension) return value.forEach(v => resolveScalar(field, v));
+    resolveScalar(field, value);
+  }
+
+  function resolveScalar(field, value) {
+    if (field.constantPool) pool(field.type.name).get(value);
+    else if (field.type.fields.length) resolveRefs(field.type, value);
+  }
+  const spans = [];
+  const newSamples = () => ({ t: [], tid: [], stack: [], w: [], span: [], running: [] });
+  const samples = { wall: newSamples(), cpu: newSamples() };
+  const kindsByName = { 'profiler.Span': 'span', 'profiler.WallClockSample': 'wall', 'jdk.ExecutionSample': 'cpu' };
+  let pos = 0;
+  let types = null;
+
+  function varint() {
+    let result = 0;
+    for (let shift = 0; shift < 56; shift += 7) {
+      const b = u8[pos++];
+      result += (b & 0x7f) * 2 ** shift;
+      if (b < 0x80) return result;
+    }
+    return result + u8[pos++] * 2 ** 56;
+  }
+
+  function str() {
+    const enc = u8[pos++];
+    switch (enc) {
+      case 0: return null;
+      case 1: return '';
+      case 2: return pool('java.lang.String').get(varint()) ?? null;
+      case 3:
+      case 5: {
+        const n = varint();
+        const s = (enc === 3 ? utf8 : latin1).decode(u8.subarray(pos, pos + n));
+        pos += n;
+        return s;
+      }
+      case 4: {
+        const n = varint();
+        let s = '';
+        for (let i = 0; i < n; i++) s += String.fromCharCode(varint());
+        return s;
+      }
+      default: throw new Error(`Invalid string encoding ${enc} at offset ${pos - 1}`);
+    }
+  }
+
+  function pool(name) {
+    let p = pools.get(name);
+    if (!p) pools.set(name, p = new ConstantPool());
+    return p;
+  }
+
+  function skipStr() {
+    const enc = u8[pos++];
+    switch (enc) {
+      case 0:
+      case 1: return;
+      case 2: varint(); return;
+      case 3:
+      case 5: { const n = varint(); pos += n; return; }
+      case 4: for (let n = varint(); n > 0; n--) varint(); return;
+      default: throw new Error(`Invalid string encoding ${enc} at offset ${pos - 1}`);
+    }
+  }
+
+  function skipScalar(field) {
+    if (field.constantPool) return varint();
+    switch (field.type.name) {
+      case 'boolean':
+      case 'byte': pos++; return;
+      case 'char':
+      case 'short':
+      case 'int':
+      case 'long': varint(); return;
+      case 'float': pos += 4; return;
+      case 'double': pos += 8; return;
+      case 'java.lang.String': skipStr(); return;
+      default: for (const f of field.type.fields) skipValue(f);
+    }
+  }
+
+  function skipValue(field) {
+    if (!field.dimension) return skipScalar(field);
+    for (let n = varint(); n > 0; n--) skipScalar(field);
+  }
+
+  function readElement(strings) {
+    const name = strings[varint()];
+    const attrs = {};
+    for (let i = varint(); i > 0; i--) {
+      const key = strings[varint()];
+      attrs[key] = strings[varint()];
+    }
+    const children = [];
+    for (let i = varint(); i > 0; i--) children.push(readElement(strings));
+    return { name, attrs, children };
+  }
+
+  function readMetadata(at) {
+    pos = at;
+    varint(); varint(); varint(); varint(); varint();
+    const strings = new Array(varint());
+    for (let i = 0; i < strings.length; i++) strings[i] = str();
+    const result = new Map();
+    const walk = el => {
+      if (el.name === 'class') {
+        result.set(+el.attrs.id, {
+          id: +el.attrs.id,
+          name: el.attrs.name,
+          simpleType: el.attrs.simpleType === 'true',
+          fields: el.children.filter(c => c.name === 'field').map(c => ({
+            name: c.attrs.name,
+            typeId: +c.attrs.class,
+            constantPool: c.attrs.constantPool === 'true',
+            dimension: c.attrs.dimension ? +c.attrs.dimension : 0,
+          })),
+        });
+      }
+      el.children.forEach(walk);
+    };
+    walk(readElement(strings));
+    for (const t of result.values()) for (const f of t.fields) f.type = result.get(f.typeId);
+    return result;
+  }
+
+  function readScalar(field) {
+    if (field.constantPool) return varint();
+    switch (field.type.name) {
+      case 'boolean':
+      case 'byte': return u8[pos++];
+      case 'char':
+      case 'short':
+      case 'int':
+      case 'long': return varint();
+      case 'float': pos += 4; return dv.getFloat32(pos - 4);
+      case 'double': pos += 8; return dv.getFloat64(pos - 8);
+      case 'java.lang.String': return str();
+      default: return readObject(field.type);
+    }
+  }
+
+  function readValue(field) {
+    if (!field.dimension) return readScalar(field);
+    const a = new Array(varint());
+    for (let i = 0; i < a.length; i++) a[i] = readScalar(field);
+    return a;
+  }
+
+  /** Objects of simple types with a single field (symbols, enums) are returned as that field's value. */
+  function readObject(type) {
+    if (type.simpleType && type.fields.length === 1) return readValue(type.fields[0]);
+    const o = {};
+    for (const f of type.fields) o[f.name] = readValue(f);
+    return o;
+  }
+
+  function readConstantPools(at) {
+    for (;;) {
+      pos = at;
+      varint(); varint(); varint(); varint();
+      const delta = varint();
+      varint();
+      for (let poolCount = varint(); poolCount > 0; poolCount--) {
+        const type = types.get(varint());
+        if (type.name === 'jdk.types.ChunkHeader') {
+          pos += CHUNK_HEADER_SIZE + 3;
+          continue;
+        }
+        const p = pool(type.name);
+        const isString = type.name === 'java.lang.String';
+        for (let count = varint(); count > 0; count--) {
+          const id = varint();
+          if (isString) {
+            p.set(id, str());
+          } else {
+            p.defer(id, pos, type);
+            for (const f of type.fields) skipValue(f);
+          }
+        }
+      }
+      if (!delta) return;
+      at += delta;
+    }
+  }
+
+  function resolver(type, fieldName) {
+    const field = type.fields.find(f => f.name === fieldName);
+    if (!field) return () => undefined;
+    if (!field.constantPool) return v => v;
+    const p = pool(field.type.name);
+    return v => p.get(v);
+  }
+
+  /** Lookups of ids that are only resolved after parsing, e.g. stack traces; touched per kept event. */
+  function referenced(type, fieldName) {
+    const field = type.fields.find(f => f.name === fieldName);
+    if (!field?.constantPool) return () => {};
+    const p = pool(field.type.name);
+    return v => p.get(v);
+  }
+
+  const fromNs = window ? BigInt(Math.floor(window.from)) * 1000000n : null;
+  const toNsAbs = window ? BigInt(Math.ceil(window.to)) * 1000000n : null;
+
+  let firstStartNanos = null;
+  let durationNs = 0;
+  let chunkStart = 0;
+  while (chunkStart + CHUNK_HEADER_SIZE <= u8.length) {
+    if (dv.getUint32(chunkStart) !== 0x464c5200) {
+      if (chunkStart === 0) throw new Error('Not a JFR file');
+      break;
+    }
+    const chunkSize = Number(dv.getBigInt64(chunkStart + 8));
+    const cpOffset = Number(dv.getBigInt64(chunkStart + 16));
+    const metaOffset = Number(dv.getBigInt64(chunkStart + 24));
+    if (!chunkSize || !cpOffset || !metaOffset || chunkStart + chunkSize > u8.length) break; // unfinished chunk
+    const startNanos = dv.getBigInt64(chunkStart + 32);
+    const chunkDurationNs = Number(dv.getBigInt64(chunkStart + 40));
+    const startTicks = Number(dv.getBigInt64(chunkStart + 48));
+    const nsPerTick = 1e9 / Number(dv.getBigInt64(chunkStart + 56));
+    if (firstStartNanos === null) firstStartNanos = startNanos;
+    const chunkOffsetNs = Number(startNanos - firstStartNanos);
+    const toNs = ticks => chunkOffsetNs + (ticks - startTicks) * nsPerTick;
+    if (window && (startNanos > toNsAbs || startNanos + BigInt(chunkDurationNs) < fromNs)) {
+      chunkStart += chunkSize;
+      continue;
+    }
+    durationNs = Math.max(durationNs, chunkOffsetNs + chunkDurationNs);
+    const lo = window ? Number(fromNs - firstStartNanos) : -Infinity;
+    const hi = window ? Number(toNsAbs - firstStartNanos) : Infinity;
+
+    types = readMetadata(chunkStart + metaOffset);
+    readConstantPools(chunkStart + cpOffset);
+
+    const handlers = new Map();
+    for (const type of types.values()) {
+      const kind = kindsByName[type.name];
+      if (!kind) continue;
+      if (kind === 'span') {
+        const tag = resolver(type, 'tag');
+        const thread = referenced(type, 'eventThread');
+        handlers.set(type.id, ev => {
+          const start = toNs(ev.startTime);
+          const end = toNs(ev.startTime + ev.duration);
+          if (end < lo || start > hi) return;
+          thread(ev.eventThread);
+          spans.push({ start: Math.max(start, lo), end: Math.min(end, hi), tid: ev.eventThread, tag: tag(ev.tag) ?? '',
+            marker: ev.duration == 0 });
+        });
+      } else {
+        const s = samples[kind];
+        const threadState = resolver(type, 'state');
+        const thread = referenced(type, 'sampledThread');
+        const stack = referenced(type, 'stackTrace');
+        handlers.set(type.id, ev => {
+          const t = toNs(ev.startTime);
+          const span = ev.timeSpan ? ev.timeSpan * nsPerTick : 0;
+          if (t > hi || t + span < lo) return;
+          thread(ev.sampledThread);
+          stack(ev.stackTrace);
+          const st = threadState(ev.state);
+          s.t.push(t);
+          s.tid.push(ev.sampledThread);
+          s.stack.push(ev.stackTrace);
+          s.w.push(ev.samples || 1);
+          s.span.push(span);
+          s.running.push(kind === 'cpu' || !st || /RUNNABLE|RUNNING/.test(st) ? 1 : 0);
+        });
+      }
+    }
+
+    const end = chunkStart + chunkSize;
+    pos = chunkStart + CHUNK_HEADER_SIZE;
+    while (pos < end) {
+      const eventStart = pos;
+      const size = varint();
+      if (size <= 0) break;
+      const typeId = varint();
+      const handler = handlers.get(typeId);
+      if (handler) handler(readObject(types.get(typeId)));
+      pos = eventStart + size;
+    }
+    chunkStart = end;
+  }
+
+  if (firstStartNanos === null) throw new Error('No complete chunk found');
+  // plain maps of the parsed entries, so that nothing keeps the buffer alive
+  const resolved = new Map([...pools].map(([name, p]) => [name, p.values]));
+  return { startNs: firstStartNanos, durationNs, spans, samples, pools: resolved };
+}
+</script>
+
+<script>
+'use strict';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fileInput = $('#file');
+const eventTypeEl = $('#eventType');
+const filterEl = $('#filter');
+const statusEl = $('#status');
+const emptyEl = $('#empty');
+const mainEl = $('#main');
+const waterfallEl = $('#waterfall');
+const splitterEl = $('#splitter');
+const profileEl = $('#profile');
+const axisEl = $('#axis');
+const rowsEl = $('#rows');
+const selEl = $('#sel');
+const tipEl = $('#tip');
+
+const SAMPLE_TYPES = { wall: 'Wall clock', cpu: 'CPU' };
+
+const state = {
+  files: [],
+  tasks: new Map(),
+  roots: [],
+  origin: 0,
+  domain: [0, 1],
+  view: [0, 1],
+  eventType: 'wall',
+  /** 'all', 'running' or 'waiting' */
+  threadState: 'all',
+  filter: '',
+  collapsed: new Set(),
+  /** Selected tasks and single spans, see itemKey */
+  selection: [],
+  includeChildren: true,
+  /** How requests are shown in the waterfall: 'split', 'group' or 'combine' by route, see arrangeRoots */
+  rootMode: 'group',
+  groupByPool: false,
+  simpleNames: false,
+  byLine: false,
+  byTier: false,
+  /** Roots the flame graph at the frames on top of the stack instead of the thread entry points */
+  bottomUp: false,
+  clipToView: true,
+  detail: null,
+  search: '',
+};
+
+/** Frames are interned globally so that flame graphs can be merged across recordings. */
+const frames = { ids: new Map(), names: [], shortNames: [], cats: [], colors: [] };
+
+const frameLabel = fid => (state.simpleNames ? frames.shortNames : frames.names)[fid];
+
+// ---------- formatting ----------
+
+function fmtDur(ns) {
+  if (!isFinite(ns)) return '';
+  if (ns < 1e3) return `${Math.round(ns)} ns`;
+  if (ns < 1e6) return `${(ns / 1e3).toFixed(ns < 1e4 ? 1 : 0)} µs`;
+  if (ns < 1e9) return `${(ns / 1e6).toFixed(ns < 1e7 ? 2 : 1)} ms`;
+  return `${(ns / 1e9).toFixed(2)} s`;
+}
+
+function fmtOffset(ns, step) {
+  const [unit, name] = step >= 1e9 ? [1e9, 's'] : step >= 1e6 ? [1e6, 'ms'] : step >= 1e3 ? [1e3, 'µs'] : [1, 'ns'];
+  const decimals = Math.max(0, -Math.floor(Math.log10(step / unit) + 1e-9));
+  return `${(ns / unit).toFixed(decimals)} ${name}`;
+}
+
+const fmtRel = ns => `${ns < 0 ? '−' : '+'}${fmtDur(Math.abs(ns))}`;
+const fmtCount = n => Math.round(n).toLocaleString();
+const fmtPct = (part, total) => (total > 0 ? `${((100 * part) / total).toFixed(part / total < 0.1 ? 2 : 1)}%` : '–');
+
+function hash(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** Threads of the same ES thread pool get the same hue, e.g. elasticsearch[node][search][T#3] -> search. */
+function threadPool(name) {
+  const m = /\[([^\]]+)\]\[T#\d+\]/.exec(name);
+  return m ? m[1] : name.replace(/[-#_ ]?\d+$/, '');
+}
+
+const threadColors = new Map();
+function threadColor(name) {
+  let c = threadColors.get(name);
+  if (!c) threadColors.set(name, c = `hsl(${hash(threadPool(name)) % 360} 60% ${40 + (hash(name) % 18)}%)`);
+  return c;
+}
+
+function showTip(html, e) {
+  tipEl.innerHTML = html;
+  tipEl.style.display = 'block';
+  const pad = 14;
+  const r = tipEl.getBoundingClientRect();
+  let x = e.clientX + pad;
+  let y = e.clientY + pad;
+  if (x + r.width > innerWidth) x = Math.max(0, e.clientX - r.width - pad);
+  if (y + r.height > innerHeight) y = Math.max(0, e.clientY - r.height - pad);
+  tipEl.style.left = `${x}px`;
+  tipEl.style.top = `${y}px`;
+}
+
+function hideTip() {
+  tipEl.style.display = 'none';
+}
+
+// ---------- model ----------
+
+/** Values have %, ; and = percent-encoded. */
+const decodeTagValue = v => (v.includes('%') ? v.replace(/%(25|3B|3D)/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))) : v);
+
+function parseTag(tag) {
+  const kv = {};
+  for (const part of tag.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) kv[part.slice(0, i)] = decodeTagValue(part.slice(i + 1));
+  }
+  return kv;
+}
+
+const scalar = v => (v && typeof v === 'object' && !Array.isArray(v) ? Object.values(v)[0] : v);
+
+function threadName(file, tid) {
+  const t = file.pools.get('java.lang.Thread')?.get(tid);
+  return t?.javaName || t?.osName || `[tid=${tid}]`;
+}
+
+function frameCategory(desc) {
+  const d = String(desc ?? '').toLowerCase();
+  if (d.includes('inline')) return 'inlined';
+  if (d.includes('interp')) return 'interpreted';
+  if (d.includes('c1')) return 'c1';
+  if (d.includes('jit') || d.includes('compiled')) return 'jit';
+  if (d.includes('kernel')) return 'kernel';
+  if (d.includes('c++') || d.includes('cpp')) return 'cpp';
+  if (d.includes('native')) return 'native';
+  return 'unknown';
+}
+
+const JAVA_TIERS = new Set(['interpreted', 'c1', 'jit', 'inlined']);
+
+const CATEGORY_HSL = {
+  java: [115, 50, 60],
+  interpreted: [110, 45, 72],
+  jit: [115, 55, 56],
+  c1: [145, 50, 60],
+  inlined: [178, 50, 56],
+  native: [45, 80, 58],
+  cpp: [60, 55, 50],
+  kernel: [20, 78, 62],
+  thread: [215, 30, 80],
+  unknown: [0, 0, 72],
+};
+
+const CATEGORY_LABEL = {
+  java: 'Java', interpreted: 'Interpreted', jit: 'JIT compiled', c1: 'C1 compiled', inlined: 'Inlined',
+  native: 'Native', cpp: 'C++', kernel: 'Kernel', thread: 'Thread pool', unknown: 'Unknown',
+};
+
+function frameColor(name, cat) {
+  const [h, s, l] = CATEGORY_HSL[cat];
+  return `hsl(${h} ${s}% ${l + (hash(name) % 12) - 6}%)`;
+}
+
+/** Returns the qualified and the simple name of a method, e.g. org.foo.Bar$Inner.run and Bar$Inner.run. */
+function methodName(file, methodId, cat) {
+  const m = file.pools.get('jdk.types.Method')?.get(methodId);
+  if (!m) return [`[unknown method ${methodId}]`, `[unknown method ${methodId}]`];
+  const sym = id => scalar(file.pools.get('jdk.types.Symbol')?.get(id)) ?? '';
+  const name = sym(m.name);
+  if (cat === 'native' || cat === 'cpp' || cat === 'kernel') return [name, name];
+  const cls = m.type ? file.pools.get('java.lang.Class')?.get(m.type) : null;
+  const clsName = cls ? sym(cls.name) : '';
+  if (!clsName) return [name, name];
+  // hidden classes such as lambdas have a '/' in their own name: org/foo/Bar$$Lambda/0x0000...
+  const hidden = clsName.indexOf('$$');
+  const pkgEnd = clsName.lastIndexOf('/', hidden < 0 ? clsName.length : hidden);
+  return [`${clsName.replace(/\//g, '.')}.${name}`, `${clsName.slice(pkgEnd + 1).replace(/\//g, '.')}.${name}`];
+}
+
+function internFrame(file, frame) {
+  const line = state.byLine && frame.lineNumber > 0 ? frame.lineNumber : 0;
+  const key = `${frame.method}:${frame.type}:${line}`;
+  let fid = file.frameCache.get(key);
+  if (fid !== undefined) return fid;
+  let cat = frameCategory(scalar(file.pools.get('jdk.types.FrameType')?.get(frame.type)));
+  const [name, shortName] = methodName(file, frame.method, cat);
+  if (!state.byTier && JAVA_TIERS.has(cat)) cat = 'java';
+  const suffix = line ? `:${line}` : '';
+  fid = internSynthetic(name + suffix, cat, shortName + suffix, name);
+  file.frameCache.set(key, fid);
+  return fid;
+}
+
+/** colorKey lets all lines of a method share a color. */
+function internSynthetic(name, cat, shortName = name, colorKey = name) {
+  const key = `${name}\u0001${cat}`;
+  let fid = frames.ids.get(key);
+  if (fid === undefined) {
+    fid = frames.names.length;
+    frames.ids.set(key, fid);
+    frames.names.push(name);
+    frames.shortNames.push(shortName);
+    frames.cats.push(cat);
+    frames.colors.push(frameColor(colorKey, cat));
+  }
+  return fid;
+}
+
+/** Frames and stacks are cached per file, so they need to be rebuilt when the frame identity changes. */
+function setFrameIdentity(option, value) {
+  state[option] = value;
+  for (const f of state.files) {
+    f.stackCache.clear();
+    f.frameCache.clear();
+  }
+}
+
+/** Returns the global frame ids of a stack trace, root first. */
+function stackFrames(file, stackId) {
+  let result = file.stackCache.get(stackId);
+  if (result) return result;
+  const list = file.pools.get('jdk.types.StackTrace')?.get(stackId)?.frames ?? [];
+  result = new Int32Array(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const frame = list[list.length - 1 - i];
+    result[i] = internFrame(file, frame);
+  }
+  file.stackCache.set(stackId, result);
+  return result;
+}
+
+/** Groups samples by thread, sorted by time, so that the samples of a span can be found by binary search. */
+function groupByThread(s) {
+  const byTid = new Map();
+  for (let i = 0; i < s.t.length; i++) {
+    let a = byTid.get(s.tid[i]);
+    if (!a) byTid.set(s.tid[i], a = []);
+    a.push(i);
+  }
+  const result = new Map();
+  for (const [tid, a] of byTid) {
+    a.sort((x, y) => s.t[x] - s.t[y]);
+    const n = a.length;
+    const g = { t: new Float64Array(n), stack: new Float64Array(n), w: new Float64Array(n), span: new Float64Array(n), running: new Uint8Array(n), maxSpan: 0 };
+    a.forEach((i, j) => {
+      g.t[j] = s.t[i];
+      g.stack[j] = s.stack[i];
+      g.w[j] = s.w[i];
+      g.span[j] = s.span[i];
+      g.running[j] = s.running[i];
+      g.maxSpan = Math.max(g.maxSpan, s.span[i]);
+    });
+    result.set(tid, g);
+  }
+  return result;
+}
+
+function buildModel(files) {
+  frames.ids.clear();
+  frames.names.length = frames.shortNames.length = frames.cats.length = frames.colors.length = 0;
+  state.selection = [];
+  state.collapsed.clear();
+
+  const minStart = files.map(f => f.startNs).reduce((a, b) => (b < a ? b : a));
+  const tasks = new Map();
+  const totals = { wall: 0, cpu: 0 };
+  files.forEach((f, fi) => {
+    f.offset = Number(f.startNs - minStart);
+    f.stackCache = new Map();
+    f.frameCache = new Map();
+    f.byType = {};
+    for (const [type, s] of Object.entries(f.samples)) {
+      f.byType[type] = groupByThread(s);
+      totals[type] += s.w.reduce((a, b) => a + b, 0);
+    }
+    for (const sp of f.spans) {
+      const kv = parseTag(sp.tag);
+      const id = kv.task || sp.tag;
+      let t = tasks.get(id);
+      if (!t) {
+        t = { id, tag: sp.tag.replace(/;kind=[^;]*/, ''), action: kv.action || '(unknown action)', rest: kv.rest, req: kv.req,
+          parent: kv.parent, trace: kv.trace, spans: [], start: Infinity, end: -Infinity, busy: 0, registered: null, children: [],
+          parentTask: null };
+        tasks.set(id, t);
+      }
+      const start = sp.start + f.offset;
+      const end = sp.end + f.offset;
+      t.start = Math.min(t.start, start);
+      t.end = Math.max(t.end, end);
+      // zero-length marker of the task's registration, not work done for the task; older recordings tag it with kind=registered
+      if (sp.marker || kv.kind === 'registered') {
+        t.registered = Math.min(t.registered ?? Infinity, start);
+        continue;
+      }
+      t.spans.push({ file: fi, tid: sp.tid, thread: threadName(f, sp.tid), start, end });
+      t.busy += end - start;
+    }
+  });
+
+  // Tasks that never were the current task of a thread have no spans but may still be referenced as a parent.
+  for (const t of [...tasks.values()]) {
+    if (t.parent && !tasks.has(t.parent)) {
+      tasks.set(t.parent, { id: t.parent, tag: `task=${t.parent} (no spans recorded)`, action: '(task without spans)', placeholder: true,
+        rest: t.rest, req: t.req, trace: t.trace, spans: [], start: Infinity, end: -Infinity, busy: 0, registered: null, children: [],
+        parentTask: null });
+    }
+  }
+  const taskCount = tasks.size;
+  computeCoverage(files, tasks);
+  let roots = [];
+  for (const t of tasks.values()) {
+    const p = t.parent && tasks.get(t.parent);
+    if (p && p !== t) {
+      p.children.push(t);
+      t.parentTask = p;
+    } else {
+      roots.push(t);
+    }
+  }
+  const grouped = groupRoots(roots, tasks);
+  roots = grouped.roots;
+  const outside = { id: 'outside', tag: 'Samples taken outside of any task span, in the visible time range', action: 'samples outside tasks',
+    outside: true, spans: [], start: Infinity, end: -Infinity, busy: 0, registered: null, children: [], parentTask: null };
+  tasks.set(outside.id, outside);
+  const pinned = [outside, ...(grouped.background ? [grouped.background] : [])];
+  [...roots, ...pinned].forEach(computeExtent);
+  [...roots, ...pinned].forEach(computeSubtaskActivity);
+  const byStart = (a, b) => a.subStart - b.subStart;
+  for (const t of tasks.values()) {
+    t.children.sort(byStart);
+    t.spans.sort((a, b) => a.start - b.start);
+  }
+  roots.sort(byStart);
+
+  state.files = files;
+  state.tasks = tasks;
+  state.rootParts = { requests: roots, outside, background: grouped.background };
+  state.domain = null;
+  roots = arrangeRoots();
+  if (taskCount > 300 && state.rootMode !== 'combine') roots.forEach(t => t.children.length && state.collapsed.add(t.id));
+  if (grouped.background) state.collapsed.add(grouped.background.id);
+
+  eventTypeEl.innerHTML = Object.entries(SAMPLE_TYPES)
+    .filter(([type]) => totals[type] > 0)
+    .map(([type, label]) => `<option value="${type}">${label} (${fmtCount(totals[type])})</option>`)
+    .join('') || '<option value="wall">No samples</option>';
+  eventTypeEl.disabled = false;
+  state.eventType = eventTypeEl.value;
+
+  const spanCount = files.reduce((n, f) => n + f.spans.length, 0);
+  const fileNames = files.map(f => f.name.split('/').pop());
+  const windowText = loadWindow ? ` · ${loadWindow.label ? `${loadWindow.label} ` : ''}${fmtClock(loadWindow.from)}–${fmtClock(loadWindow.to)}` : '';
+  statusEl.textContent = `${files.length > 3 ? `${files.length} files` : fileNames.join(', ')}${windowText} · ${taskCount} tasks · ${spanCount} spans · `
+    + `${fmtCount(totals.wall)} wall / ${fmtCount(totals.cpu)} cpu samples`;
+  statusEl.title = fileNames.join('\n');
+  $('#addLabel').hidden = false;
+  emptyEl.hidden = true;
+  mainEl.hidden = false;
+  render();
+  showDetail();
+  renderLegend();
+}
+
+const NODE_COLORS = ['#0969da', '#e16f24', '#1a7f37', '#8250df', '#bf3989', '#9a6700', '#0e8a96', '#cf222e'];
+
+const nodeOf = t => (t.group || t.outside || t.combined ? null : t.id.slice(0, t.id.lastIndexOf(':')));
+
+/**
+ * Assigns a color to every node and to every task the nodes it involves: the node running the task first, then the other
+ * nodes running its subtasks. Node names are taken from Elasticsearch thread names, e.g. elasticsearch[runTask-1][search][T#1].
+ */
+function computeNodes(tasks, roots) {
+  const names = new Map();
+  for (const t of tasks.values()) {
+    const node = nodeOf(t);
+    if (!node || names.has(node)) continue;
+    const m = t.spans.map(s => /^elasticsearch\[([^\]]+)\]/.exec(s.thread)).find(Boolean);
+    if (m) names.set(node, m[1]);
+  }
+  const ids = new Set([...tasks.values()].map(nodeOf).filter(Boolean));
+  // a node without recorded spans is only known by the id in task ids, e.g. as the node of a parent of a recorded task
+  const sorted = [...ids].map(id => ({ id, name: names.get(id) ?? `${id.slice(0, 6)}… (not recorded)` }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  state.nodes = new Map(sorted.map((n, i) => [n.id, { ...n, color: NODE_COLORS[i % NODE_COLORS.length] }]));
+  const byName = (a, b) => state.nodes.get(a).name.localeCompare(state.nodes.get(b).name);
+  const visit = t => {
+    // a request group is run by the node coordinating its first root task, combined tasks by the node all of them ran on
+    const combinedNodes = t.combined ? new Set(t.members.map(nodeOf).filter(Boolean)) : null;
+    const own = combinedNodes ? (combinedNodes.size === 1 ? [...combinedNodes][0] : null)
+      : t.group ? (t.req || t.trace) && t.children[0] && nodeOf(t.children[0]) : nodeOf(t);
+    const all = new Set(combinedNodes ?? (own ? [own] : []));
+    for (const c of t.children) visit(c).forEach(n => all.add(n));
+    t.ownNode = own || null;
+    t.nodes = [...(own ? [own] : []), ...[...all].filter(n => n !== own).sort(byName)];
+    return all;
+  };
+  roots.forEach(visit);
+}
+
+function nodeBadges(t) {
+  if (state.nodes.size < 2 || !t.nodes?.length) return '';
+  const names = t.nodes.map(n => state.nodes.get(n).name);
+  const title = t.ownNode
+    ? `Runs on ${names[0]}${names.length > 1 ? `; subtasks also on ${names.slice(1).join(', ')}` : ''}`
+    : `Tasks on ${names.join(', ')}`;
+  return `<span class="nodes" title="${esc(title)}">${t.nodes.map((n, i) =>
+    `<span class="node${i === 0 && t.ownNode ? ' own' : ''}" style="background:${state.nodes.get(n).color}"></span>`).join('')}</span>`;
+}
+
+/**
+ * Builds the top-level rows from the request-level roots, depending on state.rootMode:
+ * - split: one row per request,
+ * - group: requests grouped by their REST route (or else their action), e.g. to profile all POST /_query requests together,
+ * - combine: per route, the requests are merged into a single tree, see combineRoute.
+ */
+function arrangeRoots() {
+  const { requests, outside, background } = state.rootParts;
+  for (const id of state.syntheticRows ?? []) {
+    state.tasks.delete(id);
+    state.collapsed.delete(id);
+  }
+  state.syntheticRows = [];
+  requests.forEach(t => (t.parentTask = null));
+  const pinned = rows => [outside, ...rows, ...(background ? [background] : [])];
+  if (state.rootMode === 'split') {
+    state.roots = pinned(requests);
+  } else {
+    const byRoute = new Map();
+    for (const t of requests) {
+      const key = t.rest ?? t.action;
+      let members = byRoute.get(key);
+      if (!members) byRoute.set(key, members = []);
+      members.push(t);
+    }
+    const bySize = (a, b) => b.members.length - a.members.length || a.subStart - b.subStart;
+    if (state.rootMode === 'combine') {
+      state.roots = [...byRoute].map(([key, members]) => combineRoute(key, members)).sort(bySize);
+    } else {
+      state.roots = pinned([...byRoute].map(([key, members]) => {
+        const routed = members[0].rest != null;
+        const g = syntheticGroup(`route ${key}`, `${members.length} ${routed ? 'request' : 'task'}${members.length === 1 ? '' : 's'}`, members, state.tasks);
+        Object.assign(g, { routeGroup: true, members, rest: routed ? key : undefined, tag: routed ? `REST route ${key}` : `root tasks ${key}` });
+        if (!routed) g.action = `${key} (${g.action})`;
+        computeExtent(g);
+        computeSubtaskActivity(g);
+        state.syntheticRows.push(g.id);
+        if (members.length > 10) state.collapsed.add(g.id);
+        return g;
+      }).sort(bySize));
+    }
+  }
+  computeNodes(state.tasks, state.roots);
+  updateDomain();
+  if (state.filter) applyFilter(filterEl.value);
+  return state.roots;
+}
+
+/** The time range of the rows; the view is only reset when it changes, e.g. when switching to combined (relative) times. */
+function updateDomain() {
+  const rows = state.roots.filter(t => t.subStart <= t.subEnd);
+  let domain;
+  if (rows.length) {
+    const start = Math.min(...rows.map(t => t.subStart));
+    const end = Math.max(...rows.map(t => t.subEnd));
+    const pad = Math.max((end - start) * 0.01, 1e3);
+    state.origin = start;
+    domain = [start - pad, end + pad];
+  } else {
+    state.origin = 0;
+    domain = [0, Math.max(1, ...state.files.map(f => f.durationNs + f.offset))];
+  }
+  if (!state.domain || domain[0] !== state.domain[0] || domain[1] !== state.domain[1]) {
+    state.domain = domain;
+    state.view = [...domain];
+  }
+}
+
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : NaN;
+};
+
+/**
+ * Merges the requests of a route into a single tree, assuming that they all have the same structure, to get more samples per
+ * subtask. A task is identified by its path from the request: at each level, the action and the occurrence number, i.e.
+ * the number of siblings with the same action that started before it. Tasks with the same path are combined into one row,
+ * positioned at the median offset of its tasks to their parent, with the median duration. The request's root tasks are the
+ * first level, so requests with and without a request group (several root tasks) are combined alike.
+ */
+function combineRoute(key, requests) {
+  const routed = requests[0].rest != null;
+  const root = combinedNode(`combined ${key}`, null, requests, routed
+    ? `${requests.length} request${requests.length === 1 ? '' : 's'} combined`
+    : `${key} (${requests.length} combined)`);
+  Object.assign(root, { rest: routed ? key : undefined, tag: routed ? `REST route ${key}, requests combined` : `root tasks ${key}, combined`,
+    subStart: 0, subEnd: median(requests.map(r => r.subEnd - r.subStart)) });
+  // the root tasks of a request group, or the request's single root task
+  const rootTasks = r => (r.group && (r.req || r.trace) ? r.children : [r]);
+  combineChildren(root, requests.map(r => ({ parentStart: r.subStart, kids: rootTasks(r) })));
+  for (const c of root.children) root.subEnd = Math.max(root.subEnd, c.subEnd);
+  computeSubtaskActivity(root);
+  return root;
+}
+
+function combinedNode(id, parent, members, action) {
+  const node = { id, tag: id, action, combined: true, members, spans: [], profileSpans: [], start: Infinity, end: -Infinity,
+    busy: 0, registered: null, children: [], parentTask: parent };
+  state.tasks.set(id, node);
+  state.syntheticRows.push(id);
+  return node;
+}
+
+/** levels: for each member of the combined parent, the start of that member and its child tasks. */
+function combineChildren(parent, levels) {
+  const buckets = new Map();
+  for (const { parentStart, kids } of levels) {
+    const seen = new Map();
+    for (const kid of [...kids].sort((a, b) => a.subStart - b.subStart)) {
+      const occurrence = seen.get(kid.action) ?? 0;
+      seen.set(kid.action, occurrence + 1);
+      const key = `${kid.action}#${occurrence}`;
+      let b = buckets.get(key);
+      if (!b) buckets.set(key, b = { action: kid.action, occurrence, members: [], offsets: [] });
+      b.members.push(kid);
+      b.offsets.push(kid.subStart - parentStart);
+    }
+  }
+  const repeated = new Set([...buckets.values()].filter(b => b.occurrence > 0).map(b => b.action));
+  for (const [key, b] of buckets) {
+    const label = `${b.action}${repeated.has(b.action) ? ` [${b.occurrence + 1}]` : ''} ×${b.members.length}`;
+    const node = combinedNode(`${parent.id}/${key}`, parent, b.members, label);
+    node.offset = median(b.offsets);
+    node.subStart = parent.subStart + node.offset;
+    node.subEnd = node.subStart + median(b.members.map(m => m.subEnd - m.subStart));
+    const withSpans = b.members.filter(m => m.spans.length);
+    if (withSpans.length) {
+      node.start = node.subStart + median(withSpans.map(m => m.start - m.subStart));
+      node.end = node.start + median(withSpans.map(m => m.end - m.start));
+      node.busy = median(withSpans.map(m => m.busy));
+    }
+    const registered = b.members.filter(m => m.registered != null);
+    if (registered.length) node.registered = node.subStart + median(registered.map(m => m.registered - m.subStart));
+    node.activity = combinedActivity(node.subStart, node.subEnd, b.members);
+    node.profileSpans = b.members.flatMap(m => m.spans);
+    node.tag = `${b.members.length} tasks combined: ${b.action}, occurrence ${b.occurrence + 1} within the parent`;
+    combineChildren(node, b.members.map(m => ({ parentStart: m.subStart, kids: m.children })));
+    for (const c of node.children) node.subEnd = Math.max(node.subEnd, c.subEnd);
+    parent.children.push(node);
+  }
+  parent.children.sort((a, b) => a.subStart - b.subStart);
+}
+
+const ACTIVITY_BINS = 80;
+
+/**
+ * How many of the combined tasks are on a thread over the course of the combined row: each task's spans are scaled from the
+ * task's own time range onto the row, so that tasks of different durations line up. Returns per bin the average number of
+ * the tasks on a thread (0..1) and the thread of the pool they spent most time on, for the color.
+ */
+function combinedActivity(start, end, members) {
+  if (!(end > start)) return null;
+  const width = (end - start) / ACTIVITY_BINS;
+  const levels = new Float64Array(ACTIVITY_BINS);
+  const byPool = new Map();
+  for (const m of members) {
+    const duration = m.subEnd - m.subStart;
+    if (!(duration > 0) || !m.spans.length) continue;
+    const scale = (end - start) / duration;
+    for (const s of m.spans) {
+      const pool = byPool.get(threadPool(s.thread)) ?? { thread: s.thread, time: 0 };
+      pool.time += s.end - s.start;
+      byPool.set(threadPool(s.thread), pool);
+      const a = (s.start - m.subStart) * scale;
+      const b = (s.end - m.subStart) * scale;
+      for (let i = Math.max(0, Math.floor(a / width)); i < ACTIVITY_BINS && i * width < b; i++) {
+        levels[i] += Math.max(0, Math.min(b, (i + 1) * width) - Math.max(a, i * width)) / width;
+      }
+    }
+  }
+  if (!byPool.size) return null;
+  for (let i = 0; i < ACTIVITY_BINS; i++) levels[i] = Math.min(1, levels[i] / members.length);
+  const thread = [...byPool.values()].sort((x, y) => y.time - x.time)[0].thread;
+  return { start, width, levels, thread };
+}
+
+function setRootMode(mode) {
+  state.rootMode = mode;
+  arrangeRoots();
+  state.selection = state.selection.filter(it => state.tasks.has(it.id) && !(mode === 'combine' && state.tasks.get(it.id).outside));
+  render();
+  showDetail();
+}
+
+function syntheticGroup(id, action, children, tasks) {
+  const g = { id, tag: id, group: true, action, spans: [], start: Infinity, end: -Infinity, busy: 0, registered: null, children, parentTask: null };
+  children.forEach(c => (c.parentTask = g));
+  tasks.set(id, g);
+  return g;
+}
+
+/**
+ * Some tasks of a request are registered without a parent (e.g. ES|QL's resolve_fields). Root tasks sharing a REST request id
+ * (or else a trace id) are grouped under a synthetic request node, so that each request shows up as a single entry. Root tasks
+ * belonging to no request or trace (background work) are collected in a separate group, by action.
+ */
+function groupRoots(roots, tasks) {
+  const background = roots.filter(t => !t.req && !t.trace);
+  let backgroundGroup = null;
+  if (background.length) {
+    const byAction = new Map();
+    for (const t of background) {
+      let members = byAction.get(t.action);
+      if (!members) byAction.set(t.action, members = []);
+      members.push(t);
+    }
+    const children = [...byAction].map(([action, members]) => (members.length === 1
+      ? members[0]
+      : Object.assign(syntheticGroup(`background ${action}`, `${action} (${members.length}×)`, members, tasks), { background: true })));
+    backgroundGroup = Object.assign(syntheticGroup('background', `background tasks (${background.length})`, children, tasks), { background: true });
+  }
+  return { roots: groupRootsByRequest(roots.filter(t => t.req || t.trace), tasks), background: backgroundGroup };
+}
+
+function groupRootsByRequest(roots, tasks) {
+  const groups = new Map();
+  for (const t of roots) {
+    const key = t.req ? `request ${t.req}` : t.trace ? `trace ${t.trace}` : null;
+    if (!key) continue;
+    let members = groups.get(key);
+    if (!members) groups.set(key, members = []);
+    members.push(t);
+  }
+  const grouped = new Set();
+  const result = [];
+  for (const [key, members] of groups) {
+    if (members.length < 2) continue;
+    const req = members[0].req;
+    const g = {
+      id: key, tag: key, group: true, req, trace: req ? null : members[0].trace, rest: members.find(m => m.rest)?.rest,
+      action: req ? `request #${req.slice(req.lastIndexOf('-') + 1)}` : `trace ${members[0].trace.slice(0, 8)}`,
+      spans: [], start: Infinity, end: -Infinity, busy: 0, registered: null, children: members, parentTask: null,
+    };
+    members.forEach(m => {
+      m.parentTask = g;
+      grouped.add(m);
+    });
+    tasks.set(key, g);
+    result.push(g);
+  }
+  return [...roots.filter(t => !grouped.has(t)), ...result];
+}
+
+function mergeIntervals(intervals) {
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const iv of intervals) {
+    const last = merged[merged.length - 1];
+    if (last && iv[0] <= last[1]) last[1] = Math.max(last[1], iv[1]);
+    else merged.push([...iv]);
+  }
+  return merged;
+}
+
+/** Stores for every sample the fraction of it covered by task spans on its thread (batched samples may be partially covered). */
+function computeCoverage(files, tasks) {
+  const intervals = files.map(() => new Map());
+  for (const t of tasks.values()) {
+    for (const sp of t.spans) {
+      const byTid = intervals[sp.file];
+      let a = byTid.get(sp.tid);
+      if (!a) byTid.set(sp.tid, a = []);
+      a.push([sp.start - files[sp.file].offset, sp.end - files[sp.file].offset]);
+    }
+  }
+  files.forEach((f, fi) => {
+    for (const byTid of Object.values(f.byType)) {
+      for (const [tid, g] of byTid) {
+        const ivs = mergeIntervals(intervals[fi].get(tid) ?? []);
+        g.covered = new Float32Array(g.t.length);
+        let j = 0;
+        for (let i = 0; i < g.t.length; i++) {
+          const s = g.t[i];
+          const len = g.span[i];
+          while (j < ivs.length && ivs[j][1] < s) j++;
+          if (len > 0) {
+            let overlap = 0;
+            for (let k = j; k < ivs.length && ivs[k][0] < s + len; k++) overlap += Math.min(s + len, ivs[k][1]) - Math.max(s, ivs[k][0]);
+            g.covered[i] = Math.min(1, overlap / len);
+          } else {
+            g.covered[i] = j < ivs.length && ivs[j][0] <= s ? 1 : 0;
+          }
+        }
+      }
+    }
+  });
+}
+
+function computeExtent(t) {
+  t.subStart = t.start;
+  t.subEnd = t.end;
+  for (const c of t.children) {
+    computeExtent(c);
+    t.subStart = Math.min(t.subStart, c.subStart);
+    t.subEnd = Math.max(t.subEnd, c.subEnd);
+  }
+}
+
+function mergeIntervals(intervals) {
+  intervals.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const [a, b] of intervals) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+/**
+ * Sets t.subActive to the time ranges in which at least one subtask of t, at any depth, was running on a thread, and returns
+ * those of t and its subtasks.
+ */
+function computeSubtaskActivity(t) {
+  const sub = [];
+  for (const c of t.children) {
+    for (const iv of computeSubtaskActivity(c)) sub.push(iv);
+  }
+  t.subActive = mergeIntervals(sub);
+  // combined tasks have no spans of their own on the relative time axis, their bar stands in for them
+  const own = t.combined ? (t.start <= t.end ? [[t.start, t.end]] : []) : t.spans.map(s => [s.start, s.end]);
+  return mergeIntervals([...t.subActive.map(iv => [...iv]), ...own]);
+}
+
+function descendants(t, out = []) {
+  out.push(t);
+  for (const c of t.children) descendants(c, out);
+  return out;
+}
+
+function lowerBound(arr, value) {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (arr[mid] < value) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function newNode(f, parent) {
+  return { f, parent, total: 0, self: 0, children: new Map(), kids: [], depth: parent ? parent.depth + 1 : 0, maxDepth: 0 };
+}
+
+function finalizeNode(node) {
+  node.kids = [...node.children.values()].sort((a, b) => (frames.names[a.f] < frames.names[b.f] ? -1 : 1));
+  node.maxDepth = node.depth;
+  for (const k of node.kids) node.maxDepth = Math.max(node.maxDepth, finalizeNode(k));
+  return node.maxDepth;
+}
+
+/**
+ * Builds the flame graph of a task from the samples taken on each thread while that thread was inside one of the
+ * task's spans. Batched wall-clock samples (idle threads) are weighted by how much of their time span overlaps.
+ * Multiple selected items are merged into one profile; spans covered by several items are only counted once. The "outside"
+ * item adds the samples not covered by any task span. With state.clipToView, only samples within the visible time range
+ * are included and the weight of the others is reported as omitted.
+ */
+function collectProfile(items, includeChildren) {
+  const tasks = new Set();
+  const spans = new Set();
+  let outside = false;
+  for (const item of items) {
+    const task = state.tasks.get(item.id);
+    if (task.outside) {
+      outside = true;
+    } else if (item.span != null) {
+      tasks.add(task);
+      spans.add(task.spans[item.span]);
+    } else {
+      for (const t of includeChildren ? descendants(task) : [task]) {
+        tasks.add(t);
+        (t.profileSpans ?? t.spans).forEach(s => spans.add(s));
+      }
+    }
+  }
+  let start = Infinity;
+  let end = -Infinity;
+  const acc = { root: newNode(-1, null), threads: new Map(), running: 0, idle: 0 };
+  const [v0, v1] = state.view;
+  // combined tasks are shown on a relative time axis, which can't restrict the absolute times of their spans
+  const clip = state.clipToView && state.rootMode !== 'combine';
+  let omitted = 0;
+  for (const sp of spans) {
+    const th = threadEntry(acc, sp.thread);
+    th.segments++;
+    th.busy += sp.end - sp.start;
+    start = Math.min(start, sp.start);
+    end = Math.max(end, sp.end);
+    const file = state.files[sp.file];
+    const g = file.byType[state.eventType]?.get(sp.tid);
+    if (!g) continue;
+    const s0 = sp.start - file.offset;
+    const e0 = sp.end - file.offset;
+    const c0 = Math.max(s0, v0 - file.offset);
+    const c1 = Math.min(e0, v1 - file.offset);
+    for (let i = lowerBound(g.t, s0 - g.maxSpan); i < g.t.length && g.t[i] <= e0; i++) {
+      const w = windowWeight(g, i, s0, e0);
+      if (w <= 0) continue;
+      const visible = !clip ? w : c1 >= c0 ? windowWeight(g, i, c0, c1) : 0;
+      omitted += w - visible;
+      if (visible > 0) addSample(acc, file, g, i, visible, th);
+    }
+  }
+  if (outside) {
+    forEachOutsideSample(state.domain, (file, tid, g, i, w, outsideWeight) => {
+      if (outsideWeight <= 1e-9) return;
+      const visible = state.clipToView ? windowWeight(g, i, v0 - file.offset, v1 - file.offset) * (outsideWeight / w) : outsideWeight;
+      omitted += outsideWeight - visible;
+      if (visible > 1e-9) addSample(acc, file, g, i, visible, threadEntry(acc, threadName(file, tid)));
+    });
+    const range = state.clipToView ? state.view : state.domain;
+    start = Math.min(start, range[0]);
+    end = Math.max(end, range[1]);
+  }
+  finalizeNode(acc.root);
+  return { root: acc.root, threads: [...acc.threads.values()].sort((a, b) => b.busy - a.busy || b.samples - a.samples),
+    running: acc.running, idle: acc.idle, omitted: omitted > 1e-6 ? omitted : 0,
+    taskCount: [...tasks].reduce((n, t) => n + (t.members?.length ?? 1), 0), spanCount: spans.size, start, end };
+}
+
+function threadEntry(acc, name) {
+  let th = acc.threads.get(name);
+  if (!th) acc.threads.set(name, th = { name, segments: 0, busy: 0, samples: 0 });
+  return th;
+}
+
+/** The weight of sample i within [a, b], in file-relative time: batched samples only count with their overlapping part. */
+function windowWeight(g, i, a, b) {
+  const st = g.t[i];
+  const len = g.span[i];
+  if (len > 0) {
+    const overlap = Math.min(b, st + len) - Math.max(a, st);
+    return overlap > 0 ? g.w[i] * Math.min(1, overlap / len) : 0;
+  }
+  return st >= a && st <= b ? g.w[i] : 0;
+}
+
+const matchesThreadState = running => state.threadState === 'all' || (state.threadState === 'running') === !!running;
+
+/** Only the flame graph honors the thread state filter, the counts include all samples. */
+function addSample(acc, file, g, i, w, th) {
+  if (g.running[i]) acc.running += w;
+  else acc.idle += w;
+  th.samples += w;
+  if (!matchesThreadState(g.running[i])) return;
+  acc.root.total += w;
+  let node = acc.root;
+  const descend = fid => {
+    let child = node.children.get(fid);
+    if (!child) node.children.set(fid, child = newNode(fid, node));
+    child.total += w;
+    node = child;
+  };
+  if (state.groupByPool) th.poolFrame ??= internSynthetic(`[${threadPool(th.name)}]`, 'thread');
+  const stack = stackFrames(file, g.stack[i]);
+  if (state.bottomUp) {
+    for (let j = stack.length - 1; j >= 0; j--) descend(stack[j]);
+    if (state.groupByPool) descend(th.poolFrame);
+  } else {
+    if (state.groupByPool) descend(th.poolFrame);
+    for (let j = 0; j < stack.length; j++) descend(stack[j]);
+  }
+  node.self += w;
+}
+
+/** Iterates the samples within the given global time range, with their weight not covered by task spans. */
+function forEachOutsideSample([r0, r1], visit) {
+  for (const file of state.files) {
+    const byTid = file.byType[state.eventType];
+    if (!byTid) continue;
+    const a = r0 - file.offset;
+    const b = r1 - file.offset;
+    for (const [tid, g] of byTid) {
+      for (let i = lowerBound(g.t, a - g.maxSpan); i < g.t.length && g.t[i] <= b; i++) {
+        const w = windowWeight(g, i, a, b);
+        if (w > 0) visit(file, tid, g, i, w, w * (1 - g.covered[i]));
+      }
+    }
+  }
+}
+
+/** Share of the samples in the given range that were taken inside task spans. */
+function attribution(range) {
+  let total = 0;
+  let outside = 0;
+  forEachOutsideSample(range, (file, tid, g, i, w, outsideWeight) => {
+    total += w;
+    outside += outsideWeight;
+  });
+  return { total, inTasks: total - outside };
+}
+
+// ---------- flame graph ----------
+
+const ROW_H = 16;
+
+class Flame {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.root = null;
+    this.focus = null;
+    this.re = null;
+    this.matchCache = new Map();
+    this.rects = [];
+    canvas.addEventListener('mousemove', e => this.onHover(e));
+    canvas.addEventListener('mouseleave', hideTip);
+    canvas.addEventListener('click', e => {
+      const r = this.hit(e);
+      if (r) {
+        this.focus = r.node;
+        this.draw();
+      }
+    });
+  }
+
+  setData(root) {
+    this.root = root;
+    this.focus = root;
+    this.draw();
+  }
+
+  reset() {
+    this.focus = this.root;
+    this.draw();
+  }
+
+  setSearch(query) {
+    this.re = null;
+    if (query) {
+      try {
+        this.re = new RegExp(query, 'i');
+      } catch {
+        this.re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      }
+    }
+    this.matchCache.clear();
+    this.draw();
+  }
+
+  isMatch(fid) {
+    if (!this.re || fid < 0) return false;
+    let m = this.matchCache.get(fid);
+    if (m === undefined) this.matchCache.set(fid, m = this.re.test(frames.names[fid]));
+    return m;
+  }
+
+  /** Zooms to the lowest common ancestor of all frames matching the search, as if it was clicked. */
+  focusMatches() {
+    if (!this.re || !this.root) return;
+    const counts = new Map();
+    const count = n => {
+      let c = this.isMatch(n.f) ? 1 : 0;
+      for (const k of n.kids) c += count(k);
+      counts.set(n, c);
+      return c;
+    };
+    const total = count(this.root);
+    if (!total) return;
+    let node = this.root;
+    while (!this.isMatch(node.f)) {
+      const next = node.kids.find(k => counts.get(k) === total);
+      if (!next) break;
+      node = next;
+    }
+    this.focus = node;
+    this.draw();
+  }
+
+  matchedTotal() {
+    if (!this.re || !this.root) return 0;
+    let sum = 0;
+    const walk = n => {
+      if (this.isMatch(n.f)) sum += n.total;
+      else n.kids.forEach(walk);
+    };
+    walk(this.root);
+    return sum;
+  }
+
+  draw() {
+    const c = this.canvas;
+    const width = c.clientWidth;
+    if (!width || !this.root) return;
+    const depth = this.root.maxDepth + 1;
+    const height = depth * ROW_H;
+    const dpr = window.devicePixelRatio || 1;
+    c.style.height = `${height}px`;
+    c.width = Math.round(width * dpr);
+    c.height = Math.round(height * dpr);
+    const ctx = this.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = `11px ${getComputedStyle(document.body).getPropertyValue('--mono')}`;
+    ctx.textBaseline = 'middle';
+    this.charW = ctx.measureText('m').width;
+    this.rects = Array.from({ length: depth }, () => []);
+    const path = [];
+    for (let n = this.focus; n; n = n.parent) path.unshift(n);
+    path.forEach((n, d) => n !== this.focus && this.box(n, 0, width, d, true));
+    this.drawNode(this.focus, 0, width);
+  }
+
+  drawNode(node, x, w) {
+    this.box(node, x, w, node.depth, false);
+    if (node.total <= 0) return;
+    const scale = w / node.total;
+    let cx = x;
+    for (const k of node.kids) {
+      const kw = k.total * scale;
+      if (kw >= 0.25) this.drawNode(k, cx, kw);
+      cx += kw;
+    }
+  }
+
+  box(node, x, w, d, dimmed) {
+    const ctx = this.ctx;
+    const y = d * ROW_H;
+    ctx.globalAlpha = dimmed ? 0.55 : 1;
+    ctx.fillStyle = node.f < 0 ? 'hsl(210 10% 82%)' : this.isMatch(node.f) ? 'hsl(300 70% 68%)' : frames.colors[node.f];
+    ctx.fillRect(x, y, Math.max(w - 0.5, 0.5), ROW_H - 1);
+    const label = node.f < 0 ? `all (${fmtCount(node.total)} samples)` : frameLabel(node.f);
+    const maxChars = Math.floor((w - 6) / this.charW);
+    if (maxChars >= 3) {
+      ctx.fillStyle = '#000';
+      ctx.fillText(label.length > maxChars ? `${label.slice(0, maxChars - 1)}…` : label, x + 3, y + ROW_H / 2);
+    }
+    ctx.globalAlpha = 1;
+    this.rects[d].push({ x, w, node });
+  }
+
+  hit(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const row = this.rects[Math.floor((e.clientY - r.top) / ROW_H)];
+    return row?.find(b => x >= b.x && x < b.x + b.w);
+  }
+
+  onHover(e) {
+    const r = this.hit(e);
+    if (!r) return hideTip();
+    const n = r.node;
+    const name = n.f < 0 ? 'all' : frames.names[n.f];
+    const cat = n.f < 0 ? '' : ` · ${CATEGORY_LABEL[frames.cats[n.f]]}`;
+    const ofFocus = this.focus !== this.root ? `, ${fmtPct(n.total, this.focus.total)} of zoomed frame` : '';
+    const self = !state.bottomUp ? `self ${fmtCount(n.self)} samples` : n.depth === 1 ? 'on top of stack' : '';
+    showTip(`<div class="name">${esc(name)}</div>
+      <div>${fmtCount(n.total)} samples (${fmtPct(n.total, this.root.total)}${ofFocus})</div>
+      <div class="sub">${self}${self && cat}${self ? '' : cat.slice(3)}</div>`, e);
+  }
+}
+
+// ---------- task details ----------
+
+/** Selection items are { id, span }: a whole task (span == null) or a single span (an index into task.spans). */
+const itemKey = item => `${item.id}#${item.span ?? ''}`;
+
+class DetailView {
+  constructor(items) {
+    this.items = items;
+    const el = this.el = document.createElement('div');
+    el.className = 'detail';
+    el.innerHTML = `
+      <div class="dinfo"></div>
+      <div class="ftools">
+        <label><input type="checkbox" class="incl"> include subtasks</label>
+        <label title="Only include samples within the time range visible in the waterfall"><input type="checkbox" class="clip"> visible time range only</label>
+        <select class="tstate" title="Running samples were taken while the thread was on CPU, waiting samples while it was sleeping, blocked or parked">
+          <option value="all">running + waiting</option>
+          <option value="running">running only</option>
+          <option value="waiting">waiting only</option>
+        </select>
+        <select class="direction" title="Top-down starts at the thread entry points; bottom-up starts at the methods on top of the stack and shows their callers below">
+          <option value="top">top-down</option>
+          <option value="bottom">bottom-up</option>
+        </select>
+        <label title="Adds a root frame per thread pool"><input type="checkbox" class="bypool"> by thread pool</label>
+        <label title="Shows class names without their package"><input type="checkbox" class="simple"> simple names</label>
+        <label title="Splits frames of the same method by line number"><input type="checkbox" class="byline"> by line</label>
+        <label title="Splits frames of the same method by interpreted, C1, C2 compiled and inlined"><input type="checkbox" class="bytier"> by compilation tier</label>
+        <input type="search" class="fsearch" placeholder="Highlight frames (regex)" title="Enter zooms to the common caller of all matching frames">
+        <span class="fmatch"></span>
+        <button class="freset">Reset flame zoom</button>
+        <span class="ftotal"></span>
+        <span class="fwarn" hidden></span>
+      </div>
+      <div class="fwrap"><canvas></canvas></div>`;
+    this.flame = new Flame($('canvas', el));
+    const incl = $('.incl', el);
+    incl.checked = state.includeChildren;
+    incl.disabled = !items.some(it => it.span == null && state.tasks.get(it.id).children.length);
+    incl.addEventListener('change', () => {
+      state.includeChildren = incl.checked;
+      this.update();
+    });
+    const clip = $('.clip', el);
+    clip.checked = state.clipToView;
+    if (state.rootMode === 'combine') {
+      clip.disabled = true;
+      clip.parentElement.title = 'Combined tasks are shown on a time axis relative to their request, all their samples are included';
+    }
+    const setClip = value => {
+      state.clipToView = clip.checked = value;
+      this.update();
+    };
+    clip.addEventListener('change', () => setClip(clip.checked));
+    $('.fwarn', el).addEventListener('click', e => {
+      if (!e.target.closest('a')) return;
+      e.preventDefault();
+      setClip(false);
+    });
+    const threadState = $('.tstate', el);
+    threadState.value = state.threadState;
+    threadState.addEventListener('change', () => {
+      state.threadState = threadState.value;
+      this.update();
+    });
+    const direction = $('.direction', el);
+    direction.value = state.bottomUp ? 'bottom' : 'top';
+    direction.addEventListener('change', () => {
+      state.bottomUp = direction.value === 'bottom';
+      this.update();
+    });
+    const byPool = $('.bypool', el);
+    byPool.checked = state.groupByPool;
+    byPool.addEventListener('change', () => {
+      state.groupByPool = byPool.checked;
+      this.update();
+      renderLegend();
+    });
+    const simple = $('.simple', el);
+    simple.checked = state.simpleNames;
+    simple.addEventListener('change', () => {
+      state.simpleNames = simple.checked;
+      this.flame.draw();
+    });
+    const byLine = $('.byline', el);
+    byLine.checked = state.byLine;
+    byLine.addEventListener('change', () => {
+      setFrameIdentity('byLine', byLine.checked);
+      this.update();
+    });
+    const byTier = $('.bytier', el);
+    byTier.checked = state.byTier;
+    byTier.addEventListener('change', () => {
+      setFrameIdentity('byTier', byTier.checked);
+      this.update();
+      renderLegend();
+    });
+    const search = $('.fsearch', el);
+    search.value = state.search;
+    this.flame.setSearch(state.search);
+    search.addEventListener('input', () => {
+      state.search = search.value;
+      this.flame.setSearch(search.value);
+      this.renderMatch();
+    });
+    search.addEventListener('keydown', e => {
+      if (e.key === 'Enter') this.flame.focusMatches();
+    });
+    $('.freset', el).addEventListener('click', () => this.flame.reset());
+    el.addEventListener('click', e => {
+      const link = e.target.closest('a[data-task]');
+      if (link) revealTask(link.dataset.task, link.dataset.span ? +link.dataset.span : null);
+    });
+    this.update();
+  }
+
+  update() {
+    this.profile = collectProfile(this.items, state.includeChildren);
+    this.renderInfo();
+    this.flame.setData(this.profile.root);
+    this.renderMatch();
+  }
+
+  renderMatch() {
+    $('.fmatch', this.el).textContent = this.flame.re ? `matched ${fmtPct(this.flame.matchedTotal(), this.profile.root.total)}` : '';
+  }
+
+  renderInfo() {
+    const p = this.profile;
+    const rows = this.items.length === 1 ? this.singleInfo(this.items[0]) : this.multiInfo();
+    const total = p.running + p.idle;
+    const threadRows = p.threads.map(th => `<tr>
+        <td title="${esc(th.name)}"><span class="swatch" style="background:${threadColor(th.name)}"></span>${esc(th.name)}</td>
+        <td>${th.segments || '–'}</td><td>${th.segments ? fmtDur(th.busy) : '–'}</td><td>${fmtCount(th.samples)}</td></tr>`).join('');
+    $('.dinfo', this.el).innerHTML = `
+      <table class="kv">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>
+      <div>
+        <div class="threads"><table>
+          <tr><th>Thread${p.taskCount > 1 ? ` (${p.taskCount} tasks)` : ''}</th><th>spans</th><th>on thread</th><th>samples</th></tr>
+          ${threadRows}
+        </table></div>
+      </div>`;
+    $('.ftotal', this.el).textContent = total > 0
+      ? `${state.threadState === 'all' ? '' : `${fmtCount(p.root.total)} ${state.threadState} of `}${fmtCount(total)} ${SAMPLE_TYPES[state.eventType].toLowerCase()} samples · running ${fmtPct(p.running, total)}, waiting ${fmtPct(p.idle, total)}`
+      : 'No samples in the selected spans';
+    const warn = $('.fwarn', this.el);
+    warn.hidden = !p.omitted;
+    if (p.omitted) {
+      warn.innerHTML = `⚠ ${fmtCount(p.omitted)} samples (${fmtPct(p.omitted, p.omitted + total)}) are outside the visible time range and not shown · <a href="#">show all</a>`;
+    }
+  }
+
+  multiInfo() {
+    const p = this.profile;
+    const spanItems = this.items.filter(it => it.span != null).length;
+    const list = this.items.map(it => {
+      const t = state.tasks.get(it.id);
+      const s = it.span == null ? null : t.spans[it.span];
+      const what = s
+        ? `<span class="swatch" style="background:${threadColor(s.thread)}"></span>${esc(s.thread)}, ${fmtDur(s.end - s.start)}`
+        : t.outside ? 'in the visible time range' : fmtDur(t.subEnd - t.subStart);
+      const shortId = t.group || t.outside ? '' : ` #${t.id.slice(t.id.lastIndexOf(':') + 1)}`;
+      return `<a data-task="${esc(t.id)}"${s ? ` data-span="${it.span}"` : ''}>${esc(t.action)}${esc(shortId)}</a> <span class="muted">${what}</span>`;
+    }).join('<br>');
+    const busy = p.threads.reduce((sum, th) => sum + th.busy, 0);
+    return [
+      ['Selection', `${this.items.length} items: ${this.items.length - spanItems} tasks, ${spanItems} single spans`],
+      ['Range', `+${fmtDur(p.start - state.origin)} – +${fmtDur(p.end - state.origin)} (${fmtDur(p.end - p.start)})`],
+      ['On threads', `${fmtDur(busy)} in ${p.spanCount} spans`],
+      ['Items', `<div class="items">${list}</div>`],
+    ];
+  }
+
+  singleInfo(item) {
+    const t = state.tasks.get(item.id);
+    const taskLink = id => (state.tasks.has(id) ? `<a data-task="${esc(id)}">${esc(id)}</a>` : `${esc(id)} <span class="orphan">(not in recording)</span>`);
+    const span = item.span == null ? null : t.spans[item.span];
+    const realTasks = descendants(t).filter(d => !d.group).length;
+    if (t.outside) {
+      const { total, inTasks } = attribution(state.view);
+      return [
+        ['Samples', 'taken outside of any task span'],
+        ['Time range', `visible range, ${fmtRel(state.view[0] - state.origin)} – ${fmtRel(state.view[1] - state.origin)}`],
+        ['Attributed', `${fmtPct(inTasks, total)} of ${fmtCount(total)} samples in this range were taken inside tasks`],
+      ];
+    }
+    if (t.background) {
+      return [
+        ['Background', 'root tasks that belong to no REST request or trace'],
+        ['Tasks', String(realTasks)],
+        ['Start', `+${fmtDur(t.subStart - state.origin)}`],
+        ['Duration', fmtDur(t.subEnd - t.subStart)],
+      ];
+    }
+    if (t.routeGroup || t.combined) {
+      const durations = t.members.map(c => c.subEnd - c.subStart).sort((a, b) => a - b);
+      const q = f => fmtDur(durations[Math.min(durations.length - 1, Math.floor(f * durations.length))]);
+      // the members of a combined route are requests, whose tasks are the members of its descendants
+      const memberTasks = descendants(t).reduce((n, d) => n + (d.combined && d.parentTask ? d.members.length : 0), 0);
+      const route = t.combined && !t.parentTask;
+      return [
+        t.combined && !route && ['Combined', `${t.members.length} tasks with the same position in their request`],
+        t.combined && !route && ['Action', esc(t.members[0].action)],
+        (t.routeGroup || route) && (t.rest ? ['REST route', esc(t.rest)] : ['Action', esc(t.members[0].action)]),
+        (t.routeGroup || route) && [t.rest ? 'Requests' : 'Root tasks', `${t.members.length}${route ? ', combined' : ''}`],
+        ['Duration', `median ${q(0.5)}, p90 ${q(0.9)}, max ${fmtDur(durations[durations.length - 1])}${t.combined ? ' (including subtasks)' : ''}`],
+        t.combined && !route && ['Offset', `median ${fmtDur(t.offset)} after the start of its parent`],
+        ['Tasks', String(t.combined ? memberTasks : realTasks)],
+        t.routeGroup && ['Range', `+${fmtDur(t.subStart - state.origin)} – +${fmtDur(t.subEnd - state.origin)}`],
+      ].filter(Boolean);
+    }
+    if (t.group) {
+      return [
+        t.req ? ['REST request', esc(t.req)] : ['Trace', esc(t.trace)],
+        t.rest && ['REST route', esc(t.rest)],
+        ['Tasks', `${realTasks}, of which ${t.children.length} without parent task`],
+        ['Start', `+${fmtDur(t.subStart - state.origin)}`],
+        ['Duration', fmtDur(t.subEnd - t.subStart)],
+      ].filter(Boolean);
+    }
+    return [
+      span && ['Span', `<span class="swatch" style="background:${threadColor(span.thread)}"></span>${esc(span.thread)}, `
+        + `${fmtDur(span.end - span.start)} at +${fmtDur(span.start - state.origin)} <a data-task="${esc(t.id)}">(show whole task)</a>`],
+      ['Action', esc(t.action)],
+      t.rest && ['REST route', esc(t.rest)],
+      ['Task', esc(t.id)],
+      state.nodes.size > 1 && t.ownNode && ['Node', `<span class="swatch" style="background:${state.nodes.get(t.ownNode).color}"></span>${esc(state.nodes.get(t.ownNode).name)}`],
+      t.parent && ['Parent', taskLink(t.parent)],
+      t.children.length && ['Subtasks', `${t.children.length} direct, ${descendants(t).length - 1} total`],
+      t.trace && ['Trace', esc(t.trace)],
+      ['Start', `+${fmtDur(t.subStart - state.origin)}`],
+      t.registered != null && ['Registered', `+${fmtDur(t.registered - state.origin)}`],
+      t.spans.length && ['Duration', `${fmtDur(t.end - t.start)} <span class="muted">(${fmtDur(t.busy)} on threads in ${t.spans.length} span${t.spans.length === 1 ? '' : 's'})</span>`],
+      t.children.length && ['With subtasks', fmtDur(t.subEnd - t.subStart)],
+    ].filter(Boolean);
+  }
+
+  redraw() {
+    this.flame.draw();
+  }
+}
+
+function showDetail() {
+  if (!state.selection.length) {
+    state.detail = null;
+    profileEl.innerHTML = '<div class="noselection">Select a task (or a single thread segment of a task) above to see its profile. '
+      + `${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click to add to or remove from the selection.</div>`;
+    return;
+  }
+  state.detail = new DetailView(state.selection);
+  profileEl.replaceChildren(state.detail.el);
+  profileEl.scrollTop = 0;
+  state.detail.redraw();
+}
+
+/** Replaces the selection, or with additive (⌘/Ctrl-click) toggles the item in the current selection. */
+function select(id, span = null, additive = false) {
+  const item = { id, span };
+  const key = itemKey(item);
+  let items = state.selection;
+  if (additive) {
+    items = items.some(it => itemKey(it) === key) ? items.filter(it => itemKey(it) !== key) : [...items, item];
+  } else {
+    if (items.length === 1 && itemKey(items[0]) === key) return;
+    items = [item];
+  }
+  state.selection = items;
+  render();
+  showDetail();
+}
+
+// ---------- waterfall ----------
+
+function niceStep(raw) {
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const n = raw / pow;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
+}
+
+function haystack(t) {
+  return (t.haystack ??= `${t.action} ${t.rest ?? ''} ${t.id} ${t.req ?? ''} ${t.trace ?? ''}`.toLowerCase());
+}
+
+let filterRun = 0;
+let filterTimer = 0;
+
+/**
+ * Computes the tasks whose subtree matches the filter in time slices, so that typing stays responsive with many tasks.
+ * A newer filter cancels a running one; the waterfall is only re-rendered once the matches are complete.
+ */
+function applyFilter(value) {
+  const run = ++filterRun;
+  clearTimeout(filterTimer);
+  const filter = value.trim().toLowerCase();
+  if (!filter) {
+    filterEl.classList.remove('pending');
+    state.filter = '';
+    state.filterMatches = null;
+    render();
+    return;
+  }
+  filterEl.classList.add('pending');
+  filterTimer = setTimeout(async () => {
+    const tasks = [...state.tasks.values()];
+    const matches = new Set();
+    let deadline = performance.now() + 12;
+    for (let i = 0; i < tasks.length; i++) {
+      if (performance.now() > deadline) {
+        await new Promise(r => setTimeout(r, 0));
+        if (run !== filterRun) return;
+        deadline = performance.now() + 12;
+      }
+      const t = tasks[i];
+      if (!haystack(t).includes(filter)) continue;
+      for (let a = t; a && !matches.has(a); a = a.parentTask) matches.add(a);
+    }
+    if (run !== filterRun) return;
+    filterEl.classList.remove('pending');
+    state.filter = filter;
+    state.filterMatches = matches;
+    waterfallEl.scrollTop = 0;
+    render();
+  }, 120);
+}
+
+function visibleRows() {
+  const out = [];
+  const matches = state.filter ? state.filterMatches : null;
+  const walk = (t, depth) => {
+    if (matches && !matches.has(t) && !t.outside) return;
+    out.push({ t, depth });
+    if (matches || !state.collapsed.has(t.id)) t.children.forEach(c => walk(c, depth + 1));
+  };
+  state.roots.forEach(t => walk(t, 0));
+  return out;
+}
+
+function renderAxis() {
+  const [v0, v1] = state.view;
+  const width = axisEl.clientWidth || 800;
+  const step = niceStep((v1 - v0) / Math.max(2, Math.floor(width / 110)));
+  const pct = t => ((t - v0) / (v1 - v0)) * 100;
+  let html = '';
+  for (let t = state.origin + Math.ceil((v0 - state.origin) / step) * step; t <= v1; t += step) {
+    html += `<div class="tick" style="left:${pct(t)}%"><span>${fmtOffset(t - state.origin, step)}</span></div>`;
+  }
+  axisEl.innerHTML = html;
+  const stepPx = (step / (v1 - v0)) * width;
+  const offPx = (((state.origin - v0) / (v1 - v0)) * width) % stepPx;
+  rowsEl.style.setProperty('--grid-size', `${stepPx}px`);
+  rowsEl.style.setProperty('--grid-off', `${offPx}px`);
+}
+
+const legendEl = $('#legend');
+legendEl.open = localStorage.getItem('legendOpen') !== 'false';
+legendEl.addEventListener('toggle', () => localStorage.setItem('legendOpen', legendEl.open));
+
+/** Thread pool colors depend on the loaded recordings, frame colors on the flame graph options. */
+function renderLegend() {
+  const item = (key, text) => `<div class="li"><span class="lk">${key}</span><span>${text}</span></div>`;
+  const swatch = color => `<span class="swatch" style="background:${color}"></span>`;
+  const catColor = cat => `hsl(${CATEGORY_HSL[cat][0]} ${CATEGORY_HSL[cat][1]}% ${CATEGORY_HSL[cat][2]}%)`;
+
+  const pools = new Map();
+  for (const t of state.tasks.values()) {
+    for (const s of t.spans) {
+      const pool = threadPool(s.thread);
+      const p = pools.get(pool) ?? { thread: s.thread, n: 0 };
+      p.n++;
+      pools.set(pool, p);
+    }
+  }
+  const poolItems = [...pools].sort((a, b) => b[1].n - a[1].n)
+    .map(([pool, p]) => `<span>${swatch(threadColor(p.thread))}${esc(pool)}</span>`).join('');
+
+  const cats = [...(state.byTier ? ['interpreted', 'c1', 'jit', 'inlined'] : ['java']), 'native', 'cpp', 'kernel'];
+  if (state.groupByPool) cats.push('thread');
+
+  $('.lbody', legendEl).innerHTML = `
+    <h4>Waterfall</h4>
+    ${item('<div class="bar"></div>', 'Task, from the start of its first span to the end of its last')}
+    ${item(`<div class="seg" style="background:${threadColor(pools.values().next().value?.thread ?? '')}"></div>`, 'Span: the task running on a thread, coloured by thread pool:')}
+    <div class="pools">${poolItems || '<span>no spans</span>'}</div>
+    ${state.nodes.size > 1 ? `${item('<span class="nodes" style="position:absolute;top:6px"><span class="node own" style="background:#656d76"></span><span class="node" style="background:#afb8c1"></span></span>', 'Nodes: the one running the task (wide), then those running its subtasks:')}
+    <div class="pools">${[...state.nodes.values()].map(n => `<span>${swatch(n.color)}${esc(n.name)}</span>`).join('')}</div>` : ''}
+    ${item('<div class="subtree"></div>', 'Task including all its subtasks')}
+    ${item('<div class="subact"></div>', 'At least one subtask running on a thread')}
+    ${item('<div class="reg"></div>', 'Task registered with the task manager')}
+    ${item('', '<span style="font-style:italic;color:#8250df">samples outside tasks</span>: samples not taken inside any span')}
+    ${item('', '<span style="color:var(--muted)">grey</span>: request, route (with "group by route") or background group; <i style="color:var(--muted)">italic</i>: task without own spans')}
+    ${item('', '×N: with "combine by route", the tasks at the same position in all requests of a route merged into one row, with median offset and duration on a time axis relative to the request start; the opacity of its spans is the share of the tasks on a thread at that point')}
+    <h4>Flame graph</h4>
+    ${cats.map(cat => item(swatch(catColor(cat)), `${CATEGORY_LABEL[cat]} frames`)).join('')}
+    ${item(swatch('hsl(300 70% 68%)'), 'Matches the highlight search')}
+    ${item(`<span class="swatch" style="background:${catColor('java')};opacity:.55"></span>`, 'Faded: callers of the zoomed frame')}
+    <div>Width is the share of samples. "waiting" samples were taken while a thread slept, blocked or parked.</div>
+    <h4>Controls</h4>
+    <div>Click a task or span to show its profile; <kbd>⌘</kbd>/<kbd>Ctrl</kbd>-click to add to the selection.</div>
+    <div>Drag across the timeline to zoom, <kbd>Esc</kbd> to reset; <b>⤢</b> zooms to a task.</div>
+    <div>Bottom-up flame graphs start at the methods on top of the stack (their width is the self time) and show their callers below.</div>
+    <div>Click a flame graph frame to zoom into it; <kbd>Enter</kbd> in the highlight search zooms to the common caller of all matches.</div>
+    <div>Drag the divider to resize the panes.</div>`;
+  legendEl.hidden = false;
+}
+
+function render() {
+  hideTip();
+  renderAxis();
+  $('#zoomSelection').disabled = !state.selection.length;
+  state.rows = visibleRows();
+  state.coverage = attribution(state.view);
+  renderRows();
+}
+
+let rowHeight = 23;
+
+/** Only the rows within (and around) the visible part of the waterfall are rendered, the rest is padding. */
+function renderRows() {
+  const rows = state.rows ?? [];
+  const top = waterfallEl.scrollTop - rowsEl.offsetTop;
+  const first = Math.max(0, Math.floor(top / rowHeight) - 30);
+  const last = Math.min(rows.length, Math.ceil((top + waterfallEl.clientHeight) / rowHeight) + 30);
+  const [v0, v1] = state.view;
+  const pct = t => ((t - v0) / (v1 - v0)) * 100;
+  const selectedTasks = new Set(state.selection.map(it => it.id));
+  const selectedSpans = new Set(state.selection.filter(it => it.span != null).map(itemKey));
+  const html = [];
+  const coverage = state.coverage;
+  for (let r = first; r < last; r++) {
+    const { t, depth } = rows[r];
+    const selected = selectedTasks.has(t.id);
+    if (t.outside) {
+      html.push(`<div class="row outside${selected ? ' selected' : ''}" data-id="${esc(t.id)}">`
+        + `<div class="label" style="padding-left:6px" title="${esc(t.tag)}"><span class="twisty"></span><span class="action">${esc(t.action)}</span>`
+        + `<span class="dur" title="Share of the samples in the visible time range taken inside tasks">`
+        + `${fmtPct(coverage.inTasks, coverage.total)} in tasks</span></div><div class="track"></div></div>`);
+      continue;
+    }
+    const collapsed = state.collapsed.has(t.id) && !state.filter;
+    const twisty = t.children.length ? (collapsed ? '▸' : '▾') : '';
+    const route = t.rest && !t.parentTask ? `<span class="route">${esc(t.rest)}</span>` : '';
+    const orphan = t.parent && !t.parentTask ? `<span class="orphan" title="Parent task ${esc(t.parent)} is not in the loaded recordings">↰</span>` : '';
+    let segs = '';
+    if (t.activity) {
+      const { start, width, levels, thread } = t.activity;
+      const color = threadColor(thread);
+      for (let i = 0; i < levels.length; i++) {
+        const a = start + i * width;
+        if (levels[i] < 0.005 || a + width < v0 || a > v1) continue;
+        segs += `<div class="seg cseg" data-bin="${i}" style="left:${pct(a)}%;width:${pct(a + width) - pct(a)}%;background:${color};opacity:${(0.12 + 0.88 * levels[i]).toFixed(2)}"></div>`;
+      }
+    }
+    t.spans.forEach((s, i) => {
+      if (s.end < v0 || s.start > v1) return;
+      segs += `<div class="seg${selectedSpans.has(itemKey({ id: t.id, span: i })) ? ' selected' : ''}" data-i="${i}" style="left:${pct(s.start)}%;width:${pct(s.end) - pct(s.start)}%;background:${threadColor(s.thread)}"></div>`;
+    });
+    const sub = t.children.length ? `<div class="subtree" style="left:${pct(t.subStart)}%;width:${pct(t.subEnd) - pct(t.subStart)}%"></div>` : '';
+    const bar = t.spans.length || (t.combined && t.start <= t.end)
+      ? `<div class="bar" style="left:${pct(t.start)}%;width:${pct(t.end) - pct(t.start)}%"></div>` : '';
+    const reg = t.registered != null ? `<div class="reg" style="left:${pct(t.registered)}%"></div>` : '';
+    const act = (t.subActive ?? []).filter(([a, b]) => b >= v0 && a <= v1)
+      .map(([a, b]) => `<div class="subact" data-a="${a}" data-b="${b}" style="left:${pct(a)}%;width:${pct(b) - pct(a)}%"></div>`).join('');
+    html.push(`<div class="row${selected ? ' selected' : ''}${t.placeholder ? ' placeholder' : ''}${t.group ? ' group' : ''}" data-id="${esc(t.id)}">`
+      + `<div class="label" style="padding-left:${6 + depth * 14}px" title="${esc(t.tag)}">`
+      + `<span class="twisty">${twisty}</span>${route}<span class="action">${esc(t.action)}</span>${nodeBadges(t)}${orphan}`
+      + `<span class="zoom" title="Zoom to task">⤢</span>${t.spans.length || t.children.length || t.combined
+        ? `<span class="dur" title="${t.combined ? 'median, including subtasks' : 'including subtasks'}">${fmtDur(t.subEnd - t.subStart)}</span>`
+        : '<span class="dur" title="Registered, but no work with profiling samples was recorded for this task">–</span>'}</div>`
+      + `<div class="track">${sub}${bar}${act}${segs}${reg}</div></div>`);
+  }
+  rowsEl.style.paddingTop = `${first * rowHeight}px`;
+  rowsEl.style.paddingBottom = `${(rows.length - last) * rowHeight}px`;
+  rowsEl.innerHTML = html.join('');
+  const measured = rowsEl.children[1]?.getBoundingClientRect().height;
+  if (measured && Math.abs(measured - rowHeight) > 0.01) {
+    rowHeight = measured;
+    renderRows();
+  }
+}
+
+let rowsFrame = 0;
+waterfallEl.addEventListener('scroll', () => {
+  if (rowsFrame) return;
+  rowsFrame = requestAnimationFrame(() => {
+    rowsFrame = 0;
+    hideTip();
+    renderRows();
+  });
+});
+
+function setView(start, end) {
+  if (!(end > start)) return;
+  state.view = [start, end];
+  render();
+  if (state.clipToView || state.selection.some(it => state.tasks.get(it.id).outside)) state.detail?.update();
+}
+
+function zoomTo(start, end) {
+  const pad = Math.max((end - start) * 0.05, 1e3);
+  setView(start - pad, end + pad);
+}
+
+function zoomToTask(t) {
+  zoomTo(t.subStart, t.subEnd);
+}
+
+function zoomToItems(items) {
+  let start = Infinity;
+  let end = -Infinity;
+  for (const it of items) {
+    const t = state.tasks.get(it.id);
+    const s = it.span == null ? null : t.spans[it.span];
+    start = Math.min(start, s ? s.start : t.subStart);
+    end = Math.max(end, s ? s.end : t.subEnd);
+  }
+  if (end > start) zoomTo(start, end);
+}
+
+function revealTask(id, span = null) {
+  const t = state.tasks.get(id);
+  if (!t) return;
+  for (let p = t.parentTask; p; p = p.parentTask) state.collapsed.delete(p.id);
+  render();
+  const index = state.rows.findIndex(r => r.t === t);
+  if (index >= 0) {
+    waterfallEl.scrollTop = rowsEl.offsetTop + index * rowHeight - (waterfallEl.clientHeight - rowHeight) / 2;
+    renderRows();
+  }
+  select(id, span);
+}
+
+rowsEl.addEventListener('click', e => {
+  const label = e.target.closest('.label');
+  if (!label) return;
+  const id = label.parentElement.dataset.id;
+  const t = state.tasks.get(id);
+  if (e.target.closest('.twisty') && t.children.length) {
+    if (state.collapsed.has(id)) state.collapsed.delete(id);
+    else state.collapsed.add(id);
+    render();
+  } else if (e.target.closest('.zoom')) {
+    zoomToTask(t);
+  } else {
+    select(id, null, e.metaKey || e.ctrlKey);
+  }
+});
+
+rowsEl.addEventListener('mousemove', e => {
+  if (drag) return;
+  const row = e.target.closest('.row');
+  const t = row && state.tasks.get(row.dataset.id);
+  if (!t || !e.target.closest('.track')) return hideTip();
+  if (e.target.classList.contains('cseg')) {
+    const { start, width, levels, thread } = t.activity;
+    const i = +e.target.dataset.bin;
+    showTip(`<div class="name">${fmtPct(levels[i], 1)} of the ${t.members.length} tasks on a thread</div>
+      <div>at +${fmtDur(start + i * width - state.origin)} (relative to the request start)</div>
+      <div class="sub">mostly ${esc(threadPool(thread))} threads; each task's spans are scaled to the row's median duration</div>`, e);
+  } else if (e.target.classList.contains('seg')) {
+    const s = t.spans[+e.target.dataset.i];
+    showTip(`<div class="name">${esc(s.thread)}</div>
+      <div>${fmtDur(s.end - s.start)} at +${fmtDur(s.start - state.origin)}</div>
+      <div class="sub">${esc(t.action)} · ${esc(t.id)}</div>`, e);
+  } else if (e.target.classList.contains('bar')) {
+    showTip(`<div class="name">${esc(t.action)}</div>
+      <div>${fmtDur(t.end - t.start)} at +${fmtDur(t.start - state.origin)}, ${fmtDur(t.busy)} on threads</div>
+      <div class="sub">${esc(t.tag)}</div>`, e);
+  } else if (e.target.classList.contains('reg')) {
+    showTip(`<div class="name">${esc(t.action)}</div><div>registered at +${fmtDur(t.registered - state.origin)}</div>`, e);
+  } else if (e.target.classList.contains('subact')) {
+    const a = +e.target.dataset.a;
+    const b = +e.target.dataset.b;
+    const total = t.subActive.reduce((sum, [x, y]) => sum + y - x, 0);
+    showTip(`<div class="name">Subtasks of ${esc(t.action)} running</div>
+      <div>${fmtDur(b - a)} at +${fmtDur(a - state.origin)}</div>
+      <div class="sub">${fmtDur(total)} with subtasks running in total</div>`, e);
+  } else if (e.target.classList.contains('subtree')) {
+    showTip(`<div class="name">${esc(t.action)} and subtasks</div>
+      <div>${fmtDur(t.subEnd - t.subStart)} at +${fmtDur(t.subStart - state.origin)}</div>`, e);
+  } else {
+    hideTip();
+  }
+});
+rowsEl.addEventListener('mouseleave', hideTip);
+
+// Drag over the tracks (or the axis) to zoom; a plain click on a track selects the task, or the span under the cursor.
+let drag = null;
+waterfallEl.addEventListener('mousedown', e => {
+  if (e.button !== 0 || !e.target.closest('.track')) return;
+  drag = { x0: e.clientX, moved: false, target: e.target, additive: e.metaKey || e.ctrlKey };
+  e.preventDefault();
+});
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  if (Math.abs(e.clientX - drag.x0) > 4) drag.moved = true;
+  if (!drag.moved) return;
+  hideTip();
+  const wf = waterfallEl.getBoundingClientRect();
+  const track = axisEl.getBoundingClientRect();
+  const x = Math.min(Math.max(e.clientX, track.left), track.right);
+  Object.assign(selEl.style, {
+    display: 'block',
+    left: `${Math.min(drag.x0, x)}px`,
+    width: `${Math.abs(x - drag.x0)}px`,
+    top: `${wf.top}px`,
+    height: `${wf.height}px`,
+  });
+});
+window.addEventListener('mouseup', e => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  selEl.style.display = 'none';
+  if (d.moved) {
+    const track = axisEl.getBoundingClientRect();
+    const [v0, v1] = state.view;
+    const toTime = x => v0 + (Math.min(Math.max(x - track.left, 0), track.width) / track.width) * (v1 - v0);
+    const a = toTime(d.x0);
+    const b = toTime(e.clientX);
+    setView(Math.min(a, b), Math.max(a, b));
+  } else {
+    const row = d.target.closest('#rows .row');
+    if (row) select(row.dataset.id, d.target.dataset.i != null ? +d.target.dataset.i : null, d.additive);
+  }
+});
+
+let resize = null;
+splitterEl.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  resize = { y0: e.clientY, h0: waterfallEl.getBoundingClientRect().height };
+  document.body.classList.add('resizing');
+  e.preventDefault();
+});
+window.addEventListener('mousemove', e => {
+  if (!resize) return;
+  const max = mainEl.getBoundingClientRect().height - splitterEl.offsetHeight - 60;
+  const h = Math.min(Math.max(resize.h0 + e.clientY - resize.y0, 60), max);
+  waterfallEl.style.height = `${h}px`;
+  renderRows();
+});
+window.addEventListener('mouseup', () => {
+  if (!resize) return;
+  resize = null;
+  document.body.classList.remove('resizing');
+  localStorage.setItem('waterfallFraction', String(waterfallEl.offsetHeight / mainEl.offsetHeight));
+});
+const savedFraction = +localStorage.getItem('waterfallFraction');
+if (savedFraction > 0 && savedFraction < 1) waterfallEl.style.height = `${(savedFraction * 100).toFixed(2)}%`;
+
+// ---------- controls & loading ----------
+
+$('#zoomSelection').addEventListener('click', () => zoomToItems(state.selection));
+$('#rootMode').addEventListener('change', e => setRootMode(e.target.value));
+$('#resetZoom').addEventListener('click', () => setView(...state.domain));
+$('#expandAll').addEventListener('click', () => {
+  state.collapsed.clear();
+  render();
+});
+$('#collapseAll').addEventListener('click', () => {
+  for (const t of state.tasks.values()) if (t.children.length) state.collapsed.add(t.id);
+  render();
+});
+filterEl.addEventListener('input', () => applyFilter(filterEl.value));
+eventTypeEl.addEventListener('change', () => {
+  state.eventType = eventTypeEl.value;
+  render();
+  state.detail?.update();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.activeElement?.tagName !== 'INPUT') setView(...state.domain);
+});
+
+let resizePending = false;
+window.addEventListener('resize', () => {
+  if (resizePending || mainEl.hidden) return;
+  resizePending = true;
+  requestAnimationFrame(() => {
+    resizePending = false;
+    render();
+    state.detail?.redraw();
+  });
+});
+
+/** Time window ({ from, to, label }, epoch milliseconds) to which recordings loaded via URL are restricted. */
+let loadWindow = null;
+
+const fmtClock = ms => new Date(ms).toLocaleTimeString([], { hour12: false });
+
+/** With add, the recordings are added to the loaded ones, e.g. to combine the recordings of several nodes. */
+async function loadBuffers(entries, add = false) {
+  const windowText = loadWindow ? ` (${loadWindow.label ?? 'window'} ${fmtClock(loadWindow.from)}–${fmtClock(loadWindow.to)})` : '';
+  statusEl.textContent = `Loading ${entries.map(e => e.name).join(', ')}${windowText}…`;
+  await new Promise(r => setTimeout(r, 0));
+  const files = add && state.files ? [...state.files] : [];
+  for (const { name, buffer } of entries) {
+    try {
+      const data = await buffer;
+      statusEl.textContent = `Parsing ${name}${windowText}…`;
+      await new Promise(r => setTimeout(r, 0));
+      const t0 = performance.now();
+      const file = { name, ...parseJfr(data, loadWindow) };
+      console.log(`Parsed ${name} in ${Math.round(performance.now() - t0)} ms`);
+      if (!files.some(f => f.name === name && f.startNs === file.startNs)) files.push(file);
+    } catch (err) {
+      console.error(err);
+      statusEl.textContent = `Failed to parse ${name}: ${err.message}`;
+      return;
+    }
+  }
+  if (files.length) buildModel(files);
+}
+
+const filesOf = input => [...input.files].map(f => ({ name: f.name, buffer: f.arrayBuffer() }));
+fileInput.addEventListener('change', () => {
+  loadBuffers(filesOf(fileInput));
+  fileInput.value = '';
+});
+const addFileInput = $('#addFile');
+addFileInput.addEventListener('change', () => {
+  loadBuffers(filesOf(addFileInput), true);
+  addFileInput.value = '';
+});
+
+let dragDepth = 0;
+document.addEventListener('dragenter', e => {
+  e.preventDefault();
+  dragDepth++;
+  document.body.classList.add('dragging');
+});
+document.addEventListener('dragleave', () => {
+  if (--dragDepth === 0) document.body.classList.remove('dragging');
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+  const files = [...e.dataTransfer.files];
+  // dropping onto loaded recordings adds to them, "Open JFR…" starts over
+  if (files.length) loadBuffers(files.map(f => ({ name: f.name, buffer: f.arrayBuffer() })), !mainEl.hidden);
+});
+
+// ?jfr=<url> (repeatable) loads recordings directly when the page is served over http. ?from=&to= (epoch
+// milliseconds) only loads that time window, e.g. one benchmark task; ?label= describes it in the status line.
+const params = new URLSearchParams(location.search);
+const urls = params.getAll('jfr');
+if (params.has('from') && params.has('to')) loadWindow = { from: +params.get('from'), to: +params.get('to'), label: params.get('label') };
+if (urls.length) {
+  loadBuffers(urls.map(u => ({
+    name: u,
+    buffer: fetch(u).then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.arrayBuffer();
+    }),
+  })));
+}
+</script>
+</body>
+</html>
